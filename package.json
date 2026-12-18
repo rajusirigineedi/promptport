@@ -1,0 +1,30 @@
+{
+  "name": "promptport",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAI-compatible text generation for local apps using signed-in AI CLIs.",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts",
+    "doctor": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts doctor",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test",
+    "format": "prettier --write src test examples/*.mjs examples/*.ts",
+    "up": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts up",
+    "stop": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts stop",
+    "status": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts status"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "openai": "7.77.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  },
+  "optionalDependencies": {
+    "@google/gemini-cli": "0.74.1"
+  }
+}

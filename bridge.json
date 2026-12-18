@@ -1,0 +1,13 @@
+{
+  "port": 8787,
+  "timeoutMs": 120000,
+  "maxConcurrent": 2,
+  "maxQueued": 8,
+  "maxRequestBytes": 1048576,
+  "maxOutputBytes": 8388608,
+  "models": {
+    "codex": { "provider": "codex" },
+    "claude": { "provider": "claude" },
+    "gemini": { "provider": "gemini" }
+  }
+}

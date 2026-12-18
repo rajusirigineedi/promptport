@@ -1,0 +1,28 @@
+# Local credentials, control sockets and configuration
+.local/
+.env
+.env.*
+!.env.example
+*.local.json
+*.key
+*.pem
+*.sock
+
+# Dependencies and build artifacts
+node_modules
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+*.zip
+
+# Python examples
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/

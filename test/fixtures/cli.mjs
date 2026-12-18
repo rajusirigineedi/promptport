@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// A local executable, not a mocked HTTP response. It exercises the actual
+// argument lists, JSONL transport, environment filtering and process teardown.
+import { readFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+
+const args = process.argv.slice(2);
+const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+if (args[0] === "login") {
+  console.error("Logged in using ChatGPT");
+  process.exit(0);
+}
+if (args[0] === "auth") {
+  emit({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" });
+  process.exit(0);
+}
+const input = readFileSync(0, "utf8");
+const transcript = JSON.parse(input.split("Conversation:\n")[1]);
+const query = transcript.at(-1).content;
+if (
+  ["OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "BRIDGE_TOKEN", "GEMINI_API_KEY"].some(
+    (k) => k in process.env,
+  ) ||
+  input.includes("@") ||
+  args.some((s) => s.includes("never-on-command-line"))
+)
+  process.exit(80);
+
+if (query === "hang") {
+  process.on("SIGTERM", () => {});
+  setInterval(() => {}, 2000);
+  await new Promise(() => {});
+}
+if (query === "disconnect") {
+  process.on("SIGTERM", () => {});
+  emit({ type: "message", role: "assistant", delta: true, content: String(process.pid) });
+  setInterval(() => {}, 2000);
+  await new Promise(() => {});
+}
+if (query === "big") {
+  process.stdout.write("x".repeat(150000));
+} else if (query === "error") {
+  console.error("429 quota exceeded: do not reveal this diagnostic");
+  process.exitCode = 1;
+} else if (query === "broken") console.log('{"type":"invalid"');
+else if (query === "truncated") emit({ type: "turn.started" });
+else if (query === "tool") emit({ type: "item.started", item: { type: "command_execution" } });
+else if (query === "partial-error") {
+  emit({ type: "message", role: "assistant", delta: true, content: "partial" });
+  await wait(20);
+  emit({ type: "result", status: "error", error: { message: "sensitive text" } });
+} else if (args.includes("exec")) {
+  if (!args.includes("--ephemeral") || !args.includes("read-only") || args.at(-1) !== "-")
+    process.exit(82);
+  emit({ type: "thread.started" });
+  emit({
+    type: "item.completed",
+    item: { type: "agent_message", phase: "commentary", text: "ignore" },
+  });
+  const answer =
+    query === "json"
+      ? '{"ok":true}'
+      : query === "inspect"
+        ? JSON.stringify(transcript)
+        : query === "model"
+          ? args[args.indexOf("--model") + 1]
+          : "Works 🐋";
+  const bytes = Buffer.from(
+    JSON.stringify({
+      type: "item.completed",
+      item: { type: "agent_message", phase: "final_answer", text: answer },
+    }) + "\r\n",
+  );
+  const i = Math.max(bytes.indexOf("🐋") + 1, 3);
+  process.stdout.write(bytes.subarray(0, i));
+  await wait(5);
+  process.stdout.write(bytes.subarray(i));
+  process.stdout.write(
+    JSON.stringify({ type: "turn.completed", usage: { input_tokens: 9, output_tokens: 2 } }),
+  );
+} else if (args.includes("--restricted")) {
+  if (args[args.indexOf("--tools") + 1] !== "" || !args.includes("--strict-mcp-config"))
+    process.exit(84);
+  emit({ type: "system", subtype: "init", tools: [], mcp_servers: [] });
+  for (const text of ["Good ", "morning"]) {
+    emit({
+      type: "stream_event",
+      event: { type: "content_block_delta", delta: { type: "text_delta", text } },
+    });
+  }
+  emit({ type: "assistant", message: { content: [{ type: "text", text: "Good morning" }] } });
+  emit({
+    type: "result",
+    subtype: "success",
+    result: "Good morning",
+    is_error: false,
+    usage: {
+      input_tokens: 3,
+      cache_read_input_tokens: 2,
+      cache_creation_input_tokens: 1,
+      output_tokens: 2,
+    },
+  });
+} else {
+  const rules = readFileSync(args[args.indexOf("--policy") + 1], "utf8");
+  if (
+    !rules.includes('decision = "deny"') ||
+    JSON.parse(readFileSync(".gemini/settings.json")).hooksConfig.enabled !== false
+  )
+    process.exit(86);
+  emit({ type: "init" });
+  emit({ type: "message", role: "user", content: "ignore me" });
+  emit({ type: "message", role: "assistant", content: "Hello ", delta: true });
+  emit({ type: "message", role: "assistant", content: "world", delta: true });
+  emit({ type: "result", status: "success", stats: { input_tokens: 6, output_tokens: 2 } });
+}
