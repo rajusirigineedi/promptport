@@ -8,6 +8,7 @@
     "node": ">=22.14"
   },
   "scripts": {
+    "history": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/history/cli.ts",
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts",
     "doctor": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts doctor",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",

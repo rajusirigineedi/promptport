@@ -12,9 +12,12 @@ Python or Node backend
   → providers/<name>.ts      Login check, argument list, event decoding
   → core/process.ts          Child process, stdout framing and cancellation
   → api/output.ts            Chat or Responses envelope and SSE events
+  → history/record.ts        Optional metrics or transcript, one SQLite entry per attempt
 ```
 
 The adapter interface is [Provider](../src/core/types.ts). Implementations are trusted local code. The HTTP layer never loads a module or command supplied by the caller.
+
+For [local history](history.md), return the optional `upstream` model name and `usage` counts in the decoder’s `finish()` result when the CLI reports them. Do not estimate token counts. The bridge records timings centrally and never needs raw CLI events in its database.
 
 ## Add a fourth adapter
 
@@ -31,7 +34,17 @@ The adapter interface is [Provider](../src/core/types.ts). Implementations are t
 | `json` | One parsed JSON value after exit | Check provider status and output fields |
 | `text` | One buffered string after exit | Only suitable when stdout contains the answer alone and errors have nonzero exit codes |
 
-The runner decodes UTF-8 across chunk boundaries and handles unterminated final lines. For a CLI that reports both deltas and a full result, emit only the unsent suffix and reject conflicting results. See [Claude](../src/providers/claude.ts). For a CLI with commentary alongside the final answer, hold back output until the final event. See [Codex](../src/providers/codex.ts).
+The runner decodes UTF-8 across chunk boundaries and handles unterminated final lines. For a CLI that reports both deltas and a full result, emit only the unsent suffix and reject conflicting results. See [Claude](../src/providers/claude.ts). Filter out commentary, tool events and reasoning before forwarding text. Buffer unclassified text until a visible answer can be identified.
+
+### Streaming protocols
+
+A CLI that writes JSON Lines in response to one prompt only needs `launch` and `decoder`. Each string returned by `push` is delivered immediately to a streaming text client. The [Claude](../src/providers/claude.ts) and [Gemini](../src/providers/gemini.ts) adapters use this path.
+
+Implement `streamSession(prompt, model)` when a CLI needs a conversation over stdin. The returned `StreamSession` has its own `args`, `start(channel)`, `push(event)` and `finish()`. Use `channel.send(message)` for JSON Lines and call `channel.end()` after the provider confirms completion. The runner still enforces the shared output limit, timeout, process cleanup and HTTP backpressure. Every request gets a fresh session. The adapter uses the ordinary launch path for non-streaming requests and validated JSON.
+
+[Codex streaming](../src/providers/codex-stream.ts) opens a private [app-server](https://learn.chatgpt.com/docs/app-server) process. It verifies the account, requests an isolated thread without tools or environments, then starts one turn. The experimental isolation fields were tested with CLI 0.179.0. The decoder matches deltas to thread, turn and item IDs, sends only answer text and checks each item against its completed snapshot. A mismatch or interrupted turn fails the stream. PromptPort never retries the same prompt automatically on another transport.
+
+The HTTP tests include a synchronization check for each CLI and both endpoints. A fixture emits part of the answer and waits for a signal from the HTTP reader before it may produce the rest. This detects end-of-turn buffering without relying on latency thresholds.
 
 ## Trust boundaries
 
@@ -39,13 +52,11 @@ The runner decodes UTF-8 across chunk boundaries and handles unterminated final 
 - Executables inherit a short list of system environment variables, including HOME and absolute PATH entries. They need access to their normal sign-in stores. The bridge does not copy login credentials or load application secret files. Gemini checks the selected login method in its settings. Official clients may independently use their own local files, managed policies and remote services.
 - Each run starts in an empty temporary directory and uses a separate process group. A timeout, client disconnect or shutdown cancels queued work and signals active groups. An unresponsive process receives SIGKILL after a short grace period. Local cancellation cannot recall a prompt that has already left the machine.
 - The adapters request restrictive settings. Codex disables shell, web search and several agent features. Claude requests empty tools and strict MCP handling. Gemini installs a per-request settings file and passes [deny rules](../src/providers/deny-tools.toml). Unknown flags can require a CLI upgrade. Managed settings can take precedence. Rejecting a tool event is a secondary check and cannot undo a tool that has already run.
-- A working directory and CLI flags do not provide full OS isolation. Use a separate restricted OS account or VM for untrusted material. Keep private keys and sensitive data out of prompts. The bridge has no response database or prompt logs. Each provider controls its own retention and billing.
+- A working directory and CLI flags do not provide full OS isolation. Use a separate restricted OS account or VM for untrusted material. Keep private keys and sensitive data out of prompts. History is disabled by default. Full mode stores plaintext prompts and replies in the project’s private SQLite database. Each provider controls its own retention and billing.
 - Limit exposure by keeping this process on loopback. Never forward the port or share a subscription login. A program using the same OS account is inside the trust boundary.
 
 ## Verification
 
 `npm test` uses a local fixture executable and ephemeral HTTP listeners. The suite exercises the real subprocess runner, request translator, streaming encoders, queue and cancellation. It requires no CLI logins. Add fixture events for your provider's normal, empty, malformed, tool, quota, cancellation and unsuccessful-exit cases. Test with a non-ASCII string that spans two output chunks.
 
-The original build was checked on macOS with Node 22.14.0. Codex 0.179.0 returned live Chat Completions and Responses results through the official Node and Python SDKs. Claude Code 2.1.330 and Gemini CLI 0.74.1 were checked for command-line behavior and missing authentication. Their successful response paths used local fixtures. This distinction matters when clients change their event formats.
-
-For a live smoke test, start with `node examples/chat.mjs <alias>`, then `node examples/stream.mjs <alias>` and `python3 examples/rag.py <alias>`. Each sends a real generation request. Install the OpenAI Python package in the Python environment used for the last command.
+Live checks on macOS with Node 22.14.0 covered Codex 0.179.0 and Claude Code 2.1.352. Streamed Chat Completions from Codex and streamed Responses from Claude were also verified with history enabled in a disposable directory. Gemini CLI 0.74.1 was checked for command-line behavior and missing authentication. Its successful response path used local fixtures.

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { BridgeError, providerError } from "./errors.ts";
-import type { Launch, Provider, SendText } from "./types.ts";
+import type { Launch, Provider, SendText, StreamSession } from "./types.ts";
 
 const safePath = (process.env.PATH || "").split(delimiter).filter(isAbsolute).join(delimiter);
 export function executable(provider: Provider) {
@@ -64,7 +64,12 @@ function environment(cwd: string) {
   };
 }
 
-async function run(ctx: Runtime, launch: Launch, byteLimit: number, write: SendText) {
+async function run(
+  ctx: Runtime,
+  launch: Launch | StreamSession,
+  byteLimit: number,
+  write: SendText,
+) {
   const { provider, file, cwd, signal } = ctx;
   signal.throwIfAborted();
   const child = spawn(file, launch.args, {
@@ -126,7 +131,21 @@ async function run(ctx: Runtime, launch: Launch, byteLimit: number, write: SendT
   child.stdout.setEncoding("utf8");
   signal.addEventListener("abort", stop, { once: true });
   try {
-    child.stdin.end(launch.input);
+    if ("start" in launch) {
+      launch.start({
+        send(message) {
+          signal.throwIfAborted();
+          if (child.stdin.destroyed || child.stdin.writableEnded)
+            throw providerError(provider.id, "");
+          child.stdin.write(JSON.stringify(message) + "\n");
+        },
+        end() {
+          child.stdin.end();
+        },
+      });
+    } else {
+      child.stdin.end(launch.input);
+    }
     for await (const chunk of child.stdout as AsyncIterable<string>) {
       signal.throwIfAborted();
       account(chunk);
@@ -166,11 +185,11 @@ export function probe(ctx: Runtime) {
 
 export async function runProvider(
   ctx: Runtime,
-  launch: Launch,
+  launch: Launch | StreamSession,
   limit: number,
   accept: (event: unknown) => Promise<void>,
 ) {
-  const wire = ctx.provider.wire ?? "jsonl";
+  const wire = "start" in launch ? "jsonl" : (ctx.provider.wire ?? "jsonl");
   let tail = "";
   const line = async (raw: string) => {
     if (!raw.trim()) return;

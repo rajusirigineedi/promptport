@@ -3,6 +3,8 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { BridgeError, safeError } from "../core/errors.ts";
 import type { Generate, Settings } from "../core/types.ts";
+import { startRecord } from "../history/record.ts";
+import type { History } from "../history/store.ts";
 import { decode, lookup } from "./request.ts";
 import { sendJSON, output } from "./output.ts";
 
@@ -50,7 +52,7 @@ async function readBody(req: IncomingMessage, limit: number) {
   }
 }
 
-export function service(config: Settings, token: string, generate: Generate) {
+export function service(config: Settings, token: string, generate: Generate, history?: History) {
   const key = Buffer.from("Bearer " + token);
   const started = Math.floor(Date.now() / 1000);
   const pending = new Set<AbortController>();
@@ -62,12 +64,16 @@ export function service(config: Settings, token: string, generate: Generate) {
   });
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
+    const clock = performance.now();
+    const startedAt = Date.now();
     const ctrl = new AbortController();
     const { signal } = ctrl;
     pending.add(ctrl);
     let sink: ReturnType<typeof output> | undefined;
     let timer: NodeJS.Timeout | undefined;
-    res.setHeader("x-request-id", "req_" + randomUUID().replaceAll("-", ""));
+    let log: ReturnType<typeof startRecord>;
+    const requestId = "req_" + randomUUID().replaceAll("-", "");
+    res.setHeader("x-request-id", requestId);
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
     const disconnected = () =>
@@ -102,7 +108,21 @@ export function service(config: Settings, token: string, generate: Generate) {
         return sendJSON(res, 200, model(name));
       }
       const route = path === "/v1/responses" ? "responses" : "chat";
-      const request = decode(await readBody(req, config.maxRequestBytes), route, config);
+      const body = await readBody(req, config.maxRequestBytes);
+      const request = decode(body, route, config);
+      if (history)
+        log = startRecord({
+          history,
+          route,
+          request,
+          target: lookup(config, request.model),
+          storeFalse: (body as { store?: unknown }).store === false,
+          headers: req.headers,
+          key: token,
+          requestId,
+          started: startedAt,
+          clock,
+        });
       signal.throwIfAborted();
       timer = setTimeout(
         () =>
@@ -110,11 +130,24 @@ export function service(config: Settings, token: string, generate: Generate) {
         config.timeoutMs,
       );
       sink = output(route, request, res, signal);
-      const result = await generate(request, signal, sink.delta);
+      const send = sink.delta;
+      const result = await generate(
+        request,
+        signal,
+        log
+          ? async (text) => {
+              await send(text);
+              if (text) log?.sent();
+            }
+          : send,
+        log?.onStart,
+      );
       await sink.finish(result);
+      log?.finish(result);
     } catch (cause) {
-      if (res.destroyed || res.writableEnded) return;
       const error = safeError(signal.aborted ? signal.reason : cause);
+      log?.finish(undefined, error, res.headersSent ? res.statusCode : undefined);
+      if (res.destroyed || res.writableEnded) return;
       if (res.headersSent) {
         sink?.fail(error);
         return;

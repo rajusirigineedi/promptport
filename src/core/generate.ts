@@ -34,42 +34,52 @@ export async function isolated<T>(run: (dir: string) => Promise<T>) {
 
 export function generator(config: Settings, providers: ReadonlyMap<string, Provider>): Generate {
   const queue = new Queue(config.maxConcurrent, config.maxQueued);
-  return (request, signal, onText) =>
-    queue.run(signal, () =>
-      isolated(async (cwd) => {
-        const target = config.models.get(request.model)!;
-        const provider = providers.get(target.provider)!;
-        const ctx = { provider, cwd, signal, file: executable(provider) };
-        await provider.check?.(probe(ctx));
-        await provider.prepare?.(cwd);
-        const decoder = provider.decoder();
-        const launch = provider.launch(transcript(request), target.model);
-        let text = "";
-        await runProvider(ctx, launch, config.maxOutputBytes, async (event) => {
-          const delta = decoder.push(event);
-          if (delta) {
-            text += delta;
-            if (request.stream && !request.json) await onText(delta);
+  return (request, signal, onText, onStart) =>
+    queue.run(
+      signal,
+      () =>
+        isolated(async (cwd) => {
+          const target = config.models.get(request.model)!;
+          const provider = providers.get(target.provider)!;
+          const ctx = { provider, cwd, signal, file: executable(provider) };
+          await provider.check?.(probe(ctx));
+          await provider.prepare?.(cwd);
+          const input = transcript(request);
+          // JSON output stays buffered until validation. Single-shot calls keep
+          // the existing CLI path, even if the provider also speaks duplex JSONL.
+          const session =
+            request.stream && !request.json
+              ? provider.streamSession?.(input, target.model)
+              : undefined;
+          const decoder = session ?? provider.decoder();
+          const launch = session ?? provider.launch(input, target.model);
+          let text = "";
+          await runProvider(ctx, launch, config.maxOutputBytes, async (event) => {
+            const delta = decoder.push(event);
+            if (delta) {
+              text += delta;
+              if (request.stream && !request.json) await onText(delta);
+            }
+          });
+          const meta = decoder.finish();
+          if (!text.trim()) malformed();
+          if (request.json) {
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(text);
+            } catch {
+              parsed = null;
+            }
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+              throw new BridgeError(
+                502,
+                "invalid_json_response",
+                "The client did not generate a valid JSON object.",
+              );
+            if (request.stream) await onText(text);
           }
-        });
-        const meta = decoder.finish();
-        if (!text.trim()) malformed();
-        if (request.json) {
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = null;
-          }
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-            throw new BridgeError(
-              502,
-              "invalid_json_response",
-              "The client did not generate a valid JSON object.",
-            );
-          if (request.stream) await onText(text);
-        }
-        return { text, ...meta };
-      }),
+          return { text, ...meta };
+        }),
+      onStart,
     );
 }

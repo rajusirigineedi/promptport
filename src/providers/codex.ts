@@ -1,6 +1,7 @@
 import { authError, malformed, providerError, toolError } from "../core/errors.ts";
 import type { Provider, Usage } from "../core/types.ts";
 import { record, usage } from "./events.ts";
+import { codexStream } from "./codex-stream.ts";
 
 // Keep a conservative capability set. Unsupported flags must fail closed.
 const disabled = [
@@ -19,6 +20,16 @@ const disabled = [
   "memories",
 ];
 
+const restrictions = [
+  ...disabled.flatMap((feature) => ["--disable", feature]),
+  "-c",
+  'web_search="disabled"',
+  "-c",
+  'approval_policy="never"',
+  "-c",
+  'model_reasoning_effort="low"',
+];
+
 export const codex: Provider = {
   id: "codex",
   binary: "codex",
@@ -26,6 +37,9 @@ export const codex: Provider = {
   async check(probe) {
     const status = await probe(["login", "status"]).catch(() => "");
     if (!/^Logged in using ChatGPT\b/im.test(status.trim())) throw authError("codex");
+  },
+  streamSession(input, model) {
+    return codexStream(input, model, restrictions);
   },
   launch(input, model) {
     const args = [
@@ -39,13 +53,7 @@ export const codex: Provider = {
       "--json",
       "--color",
       "never",
-      ...disabled.flatMap((feature) => ["--disable", feature]),
-      "-c",
-      'web_search="disabled"',
-      "-c",
-      'approval_policy="never"',
-      "-c",
-      'model_reasoning_effort="low"',
+      ...restrictions,
       ...(model ? ["--model", model] : []),
       "-",
     ];

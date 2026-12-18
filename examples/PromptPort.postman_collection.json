@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "PromptPort streaming",
+    "description": "Set bridge_token locally using your existing PromptPort token. Each request consumes the selected provider's allowance.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "type": "string",
+        "value": "{{bridge_token}}"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "model",
+      "type": "string",
+      "value": "codex"
+    }
+  ],
+  "item": [
+    {
+      "name": "Stream Chat Completions",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "text/event-stream"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8787/v1/chat/completions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"{{model}}\",\n  \"stream\": true,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Explain RAG in eight numbered steps, one sentence per step.\"\n    }\n  ],\n  \"stream_options\": {\n    \"include_usage\": true\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Stream Responses",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "text/event-stream"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8787/v1/responses",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"{{model}}\",\n  \"stream\": true,\n  \"input\": \"Explain RAG in eight numbered steps, one sentence per step.\",\n  \"store\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

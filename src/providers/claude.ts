@@ -47,11 +47,14 @@ export const claude: Provider = {
     let sent = "";
     let done = false;
     let stats: Usage | undefined;
+    let upstream: string | undefined;
     let length = false;
     return {
       push(event) {
         const e = record(event);
         if (done) malformed();
+        if (e.type === "system" && e.subtype === "init" && typeof e.model === "string")
+          upstream = e.model;
         if (e.type === "error") throw providerError("claude", JSON.stringify(e));
         if (
           e.type === "system" &&
@@ -107,7 +110,7 @@ export const claude: Provider = {
       },
       finish() {
         if (!done) malformed();
-        return { finish: length ? "length" : "stop", usage: stats };
+        return { finish: length ? "length" : "stop", usage: stats, upstream };
       },
     };
   },

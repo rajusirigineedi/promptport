@@ -7,6 +7,8 @@
 *.key
 *.pem
 *.sock
+*.sqlite
+*.sqlite-*
 
 # Dependencies and build artifacts
 node_modules

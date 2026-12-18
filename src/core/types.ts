@@ -19,6 +19,7 @@ export interface Usage {
 }
 
 export interface Result {
+  upstream?: string;
   text: string;
   usage?: Usage;
   finish: "stop" | "length";
@@ -44,7 +45,19 @@ export interface Decoder {
   // Return only newly generated, user-visible assistant text.
   push(event: unknown): string | undefined;
   // Must fail if the provider did not emit an explicit success marker.
-  finish(): Pick<Result, "usage" | "finish">;
+  finish(): Omit<Result, "text">;
+}
+
+// Some CLIs need a request/response handshake over stdin before generating.
+// The owner of a session is always a single request. No subprocess is shared.
+export interface JsonChannel {
+  send(message: object): void;
+  end(): void;
+}
+
+export interface StreamSession extends Decoder {
+  args: string[];
+  start(channel: JsonChannel): void;
 }
 
 export interface Provider {
@@ -57,10 +70,19 @@ export interface Provider {
   check?(probe: Probe): Promise<void>;
   prepare?(cwd: string): Promise<void>;
   launch(prompt: string, model?: string): Launch;
+  streamSession?(prompt: string, model?: string): StreamSession;
   decoder(): Decoder;
 }
 
+export type HistoryMode = "off" | "metrics" | "full";
+export interface HistoryOptions {
+  mode: HistoryMode;
+  retentionDays: number;
+  maxEntries: number;
+}
+
 export interface Settings {
+  history: HistoryOptions;
   port: number;
   timeoutMs: number;
   maxConcurrent: number;
@@ -75,4 +97,5 @@ export type Generate = (
   request: Generation,
   signal: AbortSignal,
   onText: SendText,
+  onStart?: (queueMs: number) => void,
 ) => Promise<Result>;

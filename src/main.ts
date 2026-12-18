@@ -1,6 +1,7 @@
 import { generator } from "./core/generate.ts";
 import { service } from "./api/server.ts";
-import { settings, token } from "./core/config.ts";
+import { History } from "./history/store.ts";
+import { settings, token, privateDirectory } from "./core/config.ts";
 import { providers } from "./providers/index.ts";
 import { doctor } from "./doctor.ts";
 import { background, command, control } from "./control.ts";
@@ -14,8 +15,10 @@ async function main() {
   if (mode === "status" || mode === "stop") return command(config.port, mode);
   if (mode === "up") return background();
   if (mode) throw new Error("Use npm start, npm stop, or npm run up, status or doctor.");
-  const app = service(config, token(), generator(config, providers));
+  const history = new History(privateDirectory(), config.history);
+  const app = service(config, token(), generator(config, providers), history);
   const port = await app.listen();
+  process.once("exit", () => history.close());
   let closeControl: () => void;
   let stopping = false;
   function stop() {

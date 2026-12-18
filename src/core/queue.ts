@@ -40,10 +40,12 @@ export class Queue {
     });
   }
 
-  async run<T>(signal: AbortSignal, job: () => Promise<T>) {
+  async run<T>(signal: AbortSignal, job: () => Promise<T>, onStart?: (queueMs: number) => void) {
+    const queued = performance.now();
     await this.acquire(signal);
     try {
       signal.throwIfAborted();
+      onStart?.(Math.round(performance.now() - queued));
       return await job();
     } finally {
       const next = this.waiting.shift();

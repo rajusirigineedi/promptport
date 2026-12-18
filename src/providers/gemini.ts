@@ -57,12 +57,14 @@ export const gemini: Provider = {
   },
   decoder() {
     let stats: Usage | undefined;
+    let upstream: string | undefined;
     let done = false;
     let sent = "";
     return {
       push(event) {
         const e = record(event);
         if (done) malformed();
+        if (e.type === "init" && typeof e.model === "string") upstream = e.model;
         if (e.type === "tool_use" || e.type === "tool_result") toolError();
         if (e.type === "error" && e.severity !== "warning")
           throw providerError("gemini", JSON.stringify(e));
@@ -85,7 +87,7 @@ export const gemini: Provider = {
       },
       finish() {
         if (!done) malformed();
-        return { finish: "stop", usage: stats };
+        return { finish: "stop", usage: stats, upstream };
       },
     };
   },

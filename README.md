@@ -2,7 +2,7 @@
 
 PromptPort connects your local Python and Node.js apps to the Codex, Claude Code and Gemini CLIs. It listens on **`http://127.0.0.1:8787/v1`**. PromptPort accepts the text portions of OpenAI Chat Completions and Responses, launches one CLI per request, and returns the assistant's answer in the format your SDK expects.
 
-The simplest check is `node examples/chat.mjs codex`. It sends a short question with a reference passage through your signed-in Codex client. **It uses your plan allowance.** The included tests run offline.
+To see a live answer, run `node examples/stream.mjs codex`. It prints the answer as it arrives, then reports the number of chunks, time to first text and total time. **It uses your plan allowance.** The included tests run offline.
 
 ## Start on macOS or Linux
 
@@ -25,6 +25,8 @@ The server uses Node's built-in modules. The install adds the development tools,
 | Run in the foreground and see startup errors | `npm start` |
 | Check the process from the same folder | `npm run status` |
 | Stop and cancel outstanding jobs | `npm stop` |
+| Browse local conversations and token usage | `npm run history` |
+| Explore the viewer offline with sample chats | `npm run history -- demo` |
 | Verify without a provider account | `npm test` |
 | Type-check and run all tests after installation | `npm run check` |
 
@@ -46,6 +48,31 @@ The key authenticates your app to this process. The bridge never sends that key 
 export BRIDGE_TOKEN="$(cat .local/bridge.key)"
 export BRIDGE_URL="http://127.0.0.1:8787/v1"
 ```
+
+### Stream a chat reply
+
+Set `"stream": true` in your request. Omit it or use `false` to get a single JSON response. Both endpoints send server-sent events (SSE). The first text can take several seconds while the CLI starts and the model processes the prompt.
+
+**Postman** — Import [the streaming collection](examples/PromptPort.postman_collection.json). Set `bridge_token` to your existing token in a private local environment. Both requests use the `model` collection variable, which defaults to `codex`. The collection contains no credentials.
+
+In a terminal, run this from the project folder while PromptPort is running. The `-N` switch disables curl's output buffering.
+
+```sh
+curl -N http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer ${BRIDGE_TOKEN:-$(cat .local/bridge.key)}" \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{
+    "model": "codex",
+    "stream": true,
+    "messages": [{"role": "user", "content": "Explain RAG in eight numbered steps."}]
+  }'
+```
+
+- [Chat Completions in Node.js](examples/stream.mjs) appends `choices[0]?.delta.content` as it arrives. The optional usage chunk has an empty `choices` array.
+- [Responses in Python](examples/stream.py) prints each `response.output_text.delta` with `flush=True`. The final response contains the complete message. Avoid printing it twice.
+- Consume the iterator in your backend and flush each piece to your UI. Reading the entire HTTP response with `response.text()` delays rendering until the stream ends. Close the client stream to cancel a running request.
+- Text deltas can contain a word fragment or several words. PromptPort passes through visible text as the CLI emits it. Validated `json_object` output stays buffered until the entire object passes validation.
 
 ### Python
 
@@ -92,13 +119,28 @@ const result = await client.responses.create({
 console.log(result.output_text);
 ```
 
-For a RAG bot, keep retrieval and embedding generation in your app. Supply the relevant excerpts with the question. The CLI sends those excerpts to the selected cloud provider. Use material you are allowed to share. The bridge does not persist conversation history. Send previous turns with each request.
+For a RAG bot, keep retrieval and embedding generation in your app. Supply the relevant excerpts with the question. The CLI sends those excerpts to the selected cloud provider. Use material you are allowed to share. Send previous turns with each request.
+
+## Local conversation history
+
+History is **off by default**. Run `npm run history` in the project folder, press **c**, then **m** for timing and token usage or **f** to save conversations as well. Changes take effect without restarting. Full mode saves messages and replies in plaintext on this device.
+
+Use **↑ ↓** to browse, **Enter** to inspect a request, **/** to search, **Tab** for per-model usage and **r** to read a saved answer offline. Try the viewer with `npm run history -- demo` before recording anything.
+
+```sh
+npm run history -- on
+npm run history -- list
+npm run history -- stats --days 7
+npm run history -- off
+```
+
+The SQLite database keeps up to 2,000 requests for 30 days by default. Explicit `store: false` saves at most metrics. Set `X-PromptPort-History: off` to skip a request entirely. The [history guide](docs/history.md) covers project and thread labels, request timing, filters, JSON exports, deletion and optional live replay.
 
 ## Connect a CLI
 
 | Alias | Sign-in and behavior |
 | --- | --- |
-| `codex` | Run `codex login` and choose ChatGPT. The adapter checks `codex login status`. It uses [Codex exec](https://learn.chatgpt.com/docs/non-interactive-mode) with read-only sandboxing and ephemeral runs. The final answer arrives as one SSE content chunk. |
+| `codex` | Run `codex login` and choose ChatGPT. The adapter checks `codex login status`. Live text uses [Codex app-server](https://learn.chatgpt.com/docs/app-server) over private standard I/O with an isolated ephemeral thread. Single responses and validated JSON use [Codex exec](https://learn.chatgpt.com/docs/non-interactive-mode). Streaming was verified with CLI 0.179.0. Incompatible clients can use `stream: false`. |
 | `claude` | Run `claude auth login` and select your Claude plan. Check `claude auth status`. The adapter uses [print mode](https://code.claude.com/docs/en/headless), restricted mode, no tools, and no session persistence. It relays text deltas when available. |
 | `gemini` | Use a Google account currently eligible for Gemini CLI. Run `npm exec --offline -- gemini` after installation to select an account. The adapter checks the Google login mode, applies a deny-all tool policy and reads [streaming events](https://geminicli.com/docs/cli/headless/). Google [ended consumer sign-in](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals) for individual, AI Pro and AI Ultra accounts. A consumer subscription alone will not activate this adapter. |
 

@@ -99,9 +99,11 @@ export function output(route: Route, r: Generation, res: ServerResponse, signal:
         "\n\n",
     );
   async function begin() {
+    res.socket?.setNoDelay(true);
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "X-Accel-Buffering": "no",
+      "Cache-Control": "no-store, no-transform",
     });
     if (route === "chat") return data(chunk({ role: "assistant", content: "" }));
     await event("response.created", { response: response() });

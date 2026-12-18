@@ -28,6 +28,7 @@ export function settings(registry: ReadonlyMap<string, Provider>): Settings {
     "maxRequestBytes",
     "maxOutputBytes",
     "models",
+    "history",
   ];
   for (const name of Object.keys(raw))
     if (!keys.includes(name)) throw new Error("Unrecognized setting: " + name);
@@ -48,7 +49,21 @@ export function settings(registry: ReadonlyMap<string, Provider>): Settings {
     models.set(alias, { provider: item.provider, model: item.model });
   }
   if (!models.size) throw new Error("Configure at least one model.");
+  const history = object(raw.history === undefined ? {} : raw.history, "history");
+  for (const key of Object.keys(history)) {
+    if (!["mode", "retentionDays", "maxEntries"].includes(key))
+      throw new Error("Unknown history setting: " + key);
+  }
+  const mode = history.mode === undefined ? "off" : history.mode;
+  if (mode !== "off" && mode !== "metrics" && mode !== "full")
+    throw new Error("history.mode must be off, metrics, or full.");
+  const { retentionDays = 30, maxEntries = 2000 } = history;
   return {
+    history: {
+      mode,
+      retentionDays: number(retentionDays, "history.retentionDays", 1, 3650),
+      maxEntries: number(maxEntries, "history.maxEntries", 1, 100000),
+    },
     port: number(
       process.env.BRIDGE_PORT === undefined ? raw.port : Number(process.env.BRIDGE_PORT),
       "port",

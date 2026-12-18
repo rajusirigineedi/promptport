@@ -1,10 +1,12 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { request as httpRequest } from "node:http";
 import { service } from "../src/api/server.ts";
-import { generator } from "../src/core/generate.ts";
+import { generator, isolated } from "../src/core/generate.ts";
 import { settings } from "../src/core/config.ts";
 import { providers } from "../src/providers/index.ts";
 import type { Settings } from "../src/core/types.ts";
@@ -265,24 +267,111 @@ test("a timed-out CLI is reaped and releases its queue slot", async () => {
   }
 });
 
-test("disconnect kills a CLI that ignores SIGTERM", async () => {
-  const response = await post(chat, { ...ask("disconnect", "gemini"), stream: true });
-  const reader = response.body!.getReader();
-  let text = "";
-  while (!text.match(/"content":"(\d+)"/)) {
-    const { done, value } = await reader.read();
-    assert.equal(done, false);
-    text += new TextDecoder().decode(value);
-  }
-  const pid = Number(text.match(/"content":"(\d+)"/)![1]);
-  await reader.cancel();
-  for (let i = 0; i < 35; i++) {
-    await wait(50);
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
+for (const model of ["gemini", "codex"])
+  test("disconnect kills " + model + " even when it ignores SIGTERM", async () => {
+    const response = await post(chat, { ...ask("disconnect", model), stream: true });
+    const reader = response.body!.getReader();
+    let text = "";
+    while (!text.match(/"content":"(\d+)"/)) {
+      const { done, value } = await reader.read();
+      assert.equal(done, false);
+      text += new TextDecoder().decode(value);
     }
+    const pid = Number(text.match(/"content":"(\d+)"/)![1]);
+    await reader.cancel();
+    for (let i = 0; i < 35; i++) {
+      await wait(50);
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return;
+      }
+    }
+    assert.fail("CLI survived client cancellation");
+  });
+
+for (const [model, first, answer] of [
+  ["codex", "Works ", "Works 🐋"],
+  ["claude", "Good ", "Good morning"],
+  ["gemini", "Hello ", "Hello world"],
+] as const) {
+  for (const path of [chat, responses]) {
+    test(model + " delivers real text before generation can finish on " + path, async () => {
+      await isolated(async (dir) => {
+        const release = join(dir, "continue");
+        const input = "gate:" + release;
+        const payload = path === chat ? ask(input, model) : { model, input };
+        const response = await post(path, { ...payload, stream: true });
+        assert.equal(response.status, 200);
+        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        let text = "";
+        let released = false;
+        let finished = false;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const lines = (buffer + value).split("\n");
+            buffer = lines.pop()!;
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              if (line === "data: [DONE]") {
+                finished = true;
+                continue;
+              }
+              const row = JSON.parse(line.slice(6));
+              assert.ok(!row.error && row.type !== "error");
+              if (row.type === "response.completed") {
+                assert.equal(row.response.output[0].content[0].text, text);
+                finished = true;
+              }
+              const delta =
+                path === chat
+                  ? row.choices[0]?.delta.content
+                  : row.type === "response.output_text.delta"
+                    ? row.delta
+                    : undefined;
+              if (!delta) continue;
+              assert.ok(!finished);
+              text += delta;
+              if (!released) {
+                assert.equal(text, first);
+                await writeFile(release, "go");
+                released = true;
+              }
+            }
+          }
+          assert.ok(released && finished);
+          assert.equal(text, answer);
+        } finally {
+          await reader.cancel();
+        }
+      });
+    });
   }
-  assert.fail("CLI survived client cancellation");
+}
+
+test("Codex uses the configured upstream model for live streams", async () => {
+  const rows = await frames(await post(chat, { ...ask("model", "pinned"), stream: true }));
+  assert.equal(rows[1].choices[0].delta.content, "trusted-v2");
 });
+
+for (const prompt of ["partial-error", "mismatch"]) {
+  test("Codex " + prompt + " terminates a partial response without a successful end", async () => {
+    for (const path of [chat, responses]) {
+      const params = path === chat ? ask(prompt) : { model: "codex", input: prompt };
+      const rows = await frames(await post(path, { ...params, stream: true }));
+      const msg = JSON.stringify(rows);
+      assert.ok(
+        !msg.includes("sensitive") && !msg.includes("private") && !msg.includes("conflicting"),
+      );
+      assert.ok(!rows.includes("[DONE]") && !rows.some((r) => r.type === "response.completed"));
+      const last = rows.at(-1);
+      assert.equal(
+        (last.error ?? last).code,
+        prompt === "mismatch" ? "invalid_cli_output" : "provider_error",
+      );
+    }
+  });
+}

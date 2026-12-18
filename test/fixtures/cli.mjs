@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A local executable, not a mocked HTTP response. It exercises the actual
 // argument lists, JSONL transport, environment filtering and process teardown.
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { startTurn, streamTurn } from "./app-server.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 
 const args = process.argv.slice(2);
@@ -14,7 +15,8 @@ if (args[0] === "auth") {
   emit({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" });
   process.exit(0);
 }
-const input = readFileSync(0, "utf8");
+const rpc = args.includes("app-server");
+const input = rpc ? await startTurn(emit) : readFileSync(0, "utf8");
 const transcript = JSON.parse(input.split("Conversation:\n")[1]);
 const query = transcript.at(-1).content;
 if (
@@ -26,6 +28,14 @@ if (
 )
   process.exit(80);
 
+// Block generation until the HTTP client has observed the first real delta.
+// A buffering regression cannot pass this test by chopping up the final answer.
+async function gate() {
+  if (query.startsWith("gate:")) {
+    const file = query.slice(5);
+    while (!existsSync(file)) await wait(10);
+  }
+}
 if (query === "hang") {
   process.on("SIGTERM", () => {});
   setInterval(() => {}, 2000);
@@ -33,7 +43,17 @@ if (query === "hang") {
 }
 if (query === "disconnect") {
   process.on("SIGTERM", () => {});
-  emit({ type: "message", role: "assistant", delta: true, content: String(process.pid) });
+  if (rpc) {
+    const p = { threadId: "thread", turnId: "turn" };
+    emit({
+      method: "item/started",
+      params: { ...p, item: { id: "id", type: "agentMessage", phase: "final_answer", text: "" } },
+    });
+    emit({
+      method: "item/agentMessage/delta",
+      params: { ...p, itemId: "id", delta: String(process.pid) },
+    });
+  } else emit({ type: "message", role: "assistant", delta: true, content: String(process.pid) });
   setInterval(() => {}, 2000);
   await new Promise(() => {});
 }
@@ -44,6 +64,7 @@ if (query === "big") {
   process.exitCode = 1;
 } else if (query === "broken") console.log('{"type":"invalid"');
 else if (query === "truncated") emit({ type: "turn.started" });
+else if (rpc) await streamTurn(query, emit, gate, args);
 else if (query === "tool") emit({ type: "item.started", item: { type: "command_execution" } });
 else if (query === "partial-error") {
   emit({ type: "message", role: "assistant", delta: true, content: "partial" });
@@ -87,6 +108,7 @@ else if (query === "partial-error") {
       type: "stream_event",
       event: { type: "content_block_delta", delta: { type: "text_delta", text } },
     });
+    if (text === "Good ") await gate();
   }
   emit({ type: "assistant", message: { content: [{ type: "text", text: "Good morning" }] } });
   emit({
@@ -111,6 +133,7 @@ else if (query === "partial-error") {
   emit({ type: "init" });
   emit({ type: "message", role: "user", content: "ignore me" });
   emit({ type: "message", role: "assistant", content: "Hello ", delta: true });
+  await gate();
   emit({ type: "message", role: "assistant", content: "world", delta: true });
   emit({ type: "result", status: "success", stats: { input_tokens: 6, output_tokens: 2 } });
 }

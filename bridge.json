@@ -5,6 +5,7 @@
   "maxQueued": 8,
   "maxRequestBytes": 1048576,
   "maxOutputBytes": 8388608,
+  "history": { "mode": "off", "retentionDays": 30, "maxEntries": 2000 },
   "models": {
     "codex": { "provider": "codex" },
     "claude": { "provider": "claude" },
