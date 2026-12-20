@@ -35,4 +35,4 @@ Keep the token private. The bridge runs locally, but the CLI sends your prompt t
 
 Run `npm run history` to inspect timings and token usage. Recording is off by default. Run `npm stop` to shut down the bridge.
 
-[Python](examples/rag.py) · [Node.js](examples/stream.mjs) · [curl and Postman](docs/reference.md#curl-and-postman) · [API reference](docs/reference.md) · [History](docs/history.md) · [Add a CLI](docs/extending.md)
+[Python](examples/rag.py) · [Node.js](examples/stream.mjs) · [curl and Postman](docs/reference.md#curl-and-postman) · [API reference](docs/reference.md) · [History](docs/history.md) · [Add a CLI](docs/extending.md) · [MIT License](LICENSE)

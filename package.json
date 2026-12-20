@@ -1,6 +1,7 @@
 {
   "name": "promptport",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "OpenAI-compatible text generation for local apps using signed-in AI CLIs.",
