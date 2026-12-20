@@ -6,7 +6,8 @@ Use [bridge.json](../bridge.json) for another model supported by an existing CLI
 
 ```text
 Python or Node backend
-  → api/server.ts            Loopback and token checks, timeouts, disconnects
+  → api/server.ts            Routing, timeouts and disconnects
+  → api/http.ts              Local access, header checks and bounded body reads
   → api/request.ts           Incoming API contract and model alias lookup
   → core/generate.ts         Queue, fresh directory, transcript, result validation
   → providers/<name>.ts      Login check, argument list, event decoding
@@ -42,7 +43,7 @@ A CLI that writes JSON Lines in response to one prompt only needs `launch` and `
 
 Implement `streamSession(prompt, model)` when a CLI needs a conversation over stdin. The returned `StreamSession` has its own `args`, `start(channel)`, `push(event)` and `finish()`. Use `channel.send(message)` for JSON Lines and call `channel.end()` after the provider confirms completion. The runner still enforces the shared output limit, timeout, process cleanup and HTTP backpressure. Every request gets a fresh session. The adapter uses the ordinary launch path for non-streaming requests and validated JSON.
 
-[Codex streaming](../src/providers/codex-stream.ts) opens a private [app-server](https://learn.chatgpt.com/docs/app-server) process. It verifies the account, requests an isolated thread without tools or environments, then starts one turn. The experimental isolation fields were tested with CLI 0.179.0. The decoder matches deltas to thread, turn and item IDs, sends only answer text and checks each item against its completed snapshot. A mismatch or interrupted turn fails the stream. PromptPort never retries the same prompt automatically on another transport.
+[Codex streaming](../src/providers/codex-stream.ts) opens a private [app-server](https://learn.chatgpt.com/docs/app-server) process. It verifies the account, requests an isolated thread without tools or environments, then starts one turn. The experimental isolation fields were tested with CLI 0.179.0. Before sending a prompt, PromptPort checks that the session is ephemeral and read-only, with sandbox network access disabled and no loaded instruction files. The decoder matches deltas to thread, turn and item IDs, sends only answer text and checks each item against its completed snapshot. A mismatch or interrupted turn fails the stream. PromptPort never retries the same prompt automatically on another transport.
 
 The HTTP tests include a synchronization check for each CLI and both endpoints. A fixture emits part of the answer and waits for a signal from the HTTP reader before it may produce the rest. This detects end-of-turn buffering without relying on latency thresholds.
 
@@ -56,6 +57,8 @@ The HTTP tests include a synchronization check for each CLI and both endpoints. 
 - Limit exposure by keeping this process on loopback. Never forward the port or share a subscription login. A program using the same OS account is inside the trust boundary.
 
 ## Verification
+
+Run `npm ci --ignore-scripts` and `npm run check` before opening a pull request. This checks types, formatting and the offline tests. Run `npm run format` to apply the project style.
 
 `npm test` uses a local fixture executable and ephemeral HTTP listeners. The suite exercises the real subprocess runner, request translator, streaming encoders, queue and cancellation. It requires no CLI logins. Add fixture events for your provider's normal, empty, malformed, tool, quota, cancellation and unsuccessful-exit cases. Test with a non-ASCII string that spans two output chunks.
 

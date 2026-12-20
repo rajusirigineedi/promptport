@@ -2,6 +2,56 @@
 
 For installation and a first request, see the [README](../README.md). For conversation logs and replay, see [history](history.md).
 
+## Sign in
+
+You only need one of these clients. Install it and sign in from the same account that runs PromptPort.
+
+| Model alias | CLI | Sign in |
+| --- | --- | --- |
+| `codex` | [Codex CLI](https://developers.openai.com/codex/cli/) | Run `codex login` and choose ChatGPT. |
+| `claude` | [Claude Code](https://code.claude.com/docs/en/quickstart) | Run `claude auth login` with your Claude account. |
+| `gemini` | [Gemini CLI](https://geminicli.com/docs/get-started/authentication/) | After `npm ci --ignore-scripts`, run `npm exec --offline -- gemini`. Select an eligible Google account. [Google ended consumer CLI access](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals) for individual, AI Pro and AI Ultra accounts. |
+
+In the project folder, run `npm run doctor`. It checks local installations and login modes without generating text. The command exits with status 1 if any configured CLI needs attention. The other clients still work. Run `npm run up` to start the background process, then `npm run status` to check it. Use `npm stop` to stop it and cancel ongoing requests.
+
+Use a [current Node.js LTS patch release](https://nodejs.org/en/download). The test suite covers the Node 22, 24 and 26 lines.
+
+## curl and Postman
+
+From the PromptPort folder, set these variables in the shell that will run your app. If you set your own `BRIDGE_TOKEN` before startup, keep that value and set only the URL.
+
+```sh
+export BRIDGE_URL="http://127.0.0.1:8787/v1"
+export BRIDGE_TOKEN="$(cat .local/bridge.key)"
+```
+
+This sends a live request. The header goes to curl on stdin to keep the token out of the process arguments. The `-N` flag lets curl print each event as it arrives.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$BRIDGE_TOKEN" | curl -N --noproxy '*' "$BRIDGE_URL/chat/completions" \
+  -H @- -H "Content-Type: application/json" \
+  -d '{
+    "model": "codex",
+    "stream": true,
+    "messages": [{"role":"user","content":"Write a short reminder to return a library book."}]
+  }'
+```
+
+For Postman, import the [streaming collection](../examples/PromptPort.postman_collection.json) and set `bridge_token` in a private local environment. The collection variable `model` defaults to `codex`. On macOS, `printf '%s' "$BRIDGE_TOKEN" | pbcopy` copies the token without a newline. Keep it out of exported collections.
+
+## SDK examples
+
+Run the examples from this repository after startup. Each sends one live request. Change the final argument to switch providers. For the Python examples install the SDK with `python3 -m pip install openai` in your virtual environment.
+
+| Example | Command |
+| --- | --- |
+| [One chat reply with fetch](../examples/chat.mjs) | `node examples/chat.mjs codex` |
+| [Stream Chat Completions with the Node SDK](../examples/stream.mjs) | `node examples/stream.mjs claude` |
+| [Stream Responses with the Python SDK](../examples/stream.py) | `python3 examples/stream.py codex` |
+| [Answer a question using a retrieved passage](../examples/rag.py) | `python3 examples/rag.py claude` |
+
+In your own app, pass the local URL as `base_url` in Python or `baseURL` in Node.js. Use the local token for `api_key` or `apiKey`. Keep retrieval and embedding generation in your app. Include only passages you can share with the selected provider.
+
 ## Endpoints
 
 By default, PromptPort listens on `127.0.0.1:8787`. Send `Authorization: Bearer <BRIDGE_TOKEN>` with every request, including health checks. Use `Content-Type: application/json` for POST requests. The SDK base URL includes `/v1`. The health check sits outside it.
@@ -14,11 +64,11 @@ By default, PromptPort listens on `127.0.0.1:8787`. Send `Authorization: Bearer 
 | POST | `/v1/chat/completions` | Takes `model` and `messages`. The answer is in `choices[0].message.content`. |
 | POST | `/v1/responses` | Takes `model`, `input` and optional `instructions`. The answer is in `output[0].content[0].text`. The SDK also exposes `output_text`. |
 
-With the [environment variables set](../README.md#connect-your-app), you can check the connection without spending any provider allowance.
+With the [environment variables set](#curl-and-postman), you can check the connection without spending any provider allowance.
 
 ```sh
-curl -sS -H "Authorization: Bearer $BRIDGE_TOKEN" "${BRIDGE_URL%/v1}/health"
-curl -sS -H "Authorization: Bearer $BRIDGE_TOKEN" "$BRIDGE_URL/models"
+printf 'Authorization: Bearer %s\n' "$BRIDGE_TOKEN" | curl -sS --noproxy '*' -H @- "${BRIDGE_URL%/v1}/health"
+printf 'Authorization: Bearer %s\n' "$BRIDGE_TOKEN" | curl -sS --noproxy '*' -H @- "$BRIDGE_URL/models"
 ```
 
 The first call should return `{"status":"ok"}`. Use `npm run doctor` to check the CLI logins separately.
@@ -42,11 +92,11 @@ For a follow-up, include the earlier question and answer in the request. This ex
 
 The optional history viewer doesn't supply context to future requests. Omit `store` to follow your [local recording mode](history.md#choose-what-to-save). Set `store` to `false` to save at most metrics. Setting it to `true` returns a 400 error.
 
-The bridge accepts one text answer per request. Omit tool calls, image and file inputs, embeddings, sampling options, token caps and `previous_response_id`. If a library adds fields such as `temperature` automatically, check the outgoing JSON when you get a 400.
+The bridge accepts one text answer per request. Before shipping, test your app with your production API credentials and model name. Omit tool calls, image and file inputs, embeddings, sampling options, token caps and `previous_response_id`. If a library adds fields such as `temperature` automatically, check the outgoing JSON when you get a 400.
 
 ### Streaming
 
-Set `"stream": true` for server-sent events. Read each event as it arrives and flush each piece to the UI. Calling `response.text()` first will make the UI wait for the whole reply.
+Set `"stream": true` for server-sent events. PromptPort forwards text as soon as the CLI emits it. Some clients may return a whole answer at once. Read each event as it arrives and flush each piece to the UI. Calling `response.text()` first will make the UI wait for the whole reply.
 
 | API | Read text from | How to tell it finished |
 | --- | --- | --- |
@@ -82,7 +132,7 @@ The keys in `models` in [bridge.json](../bridge.json) are the names your app can
 }
 ```
 
-Keep the other top-level settings in the file. Use `model: "draft"` in your SDK to select the pinned model. Omitting the inner `model` field in the configuration lets the CLI pick its default. A request can only select a configured alias. PromptPort doesn't retry on a second provider.
+Keep the other top-level settings in the file. Use `model: "draft"` in your SDK to select that model. Omitting the inner `model` field in the configuration lets the CLI pick its default. A request can only select a configured alias. PromptPort doesn't retry on a second provider.
 
 | Adapter | How it runs |
 | --- | --- |
@@ -114,15 +164,15 @@ Run the bridge, history viewer and management commands from the same project fol
 | `BRIDGE_PORT` | Overrides the configured port. Use the same value for management commands and bundled examples. |
 | `BRIDGE_TOKEN` | Overrides the generated key. Use a private, random token of 16 to 256 URL-safe characters. |
 | `BRIDGE_CODEX_BIN`, `BRIDGE_CLAUDE_BIN`, `BRIDGE_GEMINI_BIN` | Absolute path to a CLI if the executable on `PATH` is missing or incorrect. |
-| `BRIDGE_URL` | Used by the README SDK snippets and curl commands. Set it to match the bridge address. |
+| `BRIDGE_URL` | Used by the curl commands above. Set it to match the bridge address. |
 
 The bundled examples read `BRIDGE_PORT` and default to 8787. If you change ports, stop the instance on its original port first. Update the URL in your app and Postman too. Give the SDK a little more time than the bridge deadline. The examples use 130 seconds and disable automatic retries to avoid repeating a request.
 
 ## Privacy and account usage
 
-Keep the token on your backend. PromptPort rejects browser requests with an `Origin` header and requests with forwarding headers. Anyone who can read your local token can spend your provider allowance. Keep the port private and don't forward it to other machines.
+Keep the token on your backend. The bridge rejects a prompt containing the exact active token before it reaches the CLI. It cannot detect arbitrary secrets. PromptPort rejects browser requests with an `Origin` header and requests with forwarding headers. Anyone who can read your local token can spend your provider allowance. Keep the port private and don't forward it to other machines.
 
-By default, PromptPort generates `.local/bridge.key` at startup. To rotate it, stop the server, unset `BRIDGE_TOKEN`, remove only that key file and start again. Update clients with the new token. If you supplied an override, replace it on both sides instead.
+By default, PromptPort generates `.local/bridge.key` at startup. To rotate it, stop the server, unset `BRIDGE_TOKEN`, remove only that key file and start again. Update clients with the new token. If you supplied an override, replace it on both sides instead. PromptPort checks that your account owns `.local` and its private files. Use mode 700 for the directory and 600 for the token and history files. Keep them as regular files without links.
 
 The adapters call the installed CLIs with their existing sign-ins. If a login fails, PromptPort returns an error without attempting to use a provider API key. The provider receives your messages, including any retrieved documents, and applies its own data and billing rules. Check your account's overage settings. Use an account authorized for your workflow and keep other users' traffic off your login. See [Codex authentication](https://developers.openai.com/codex/auth/), [Anthropic's usage rules](https://code.claude.com/docs/en/legal-and-compliance) and [Gemini CLI eligibility](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals).
 
@@ -139,6 +189,7 @@ Look at `error.code` and `error.param` first. If you enabled history, you can se
 | 401 | Check that the bearer token matches the running instance. If you set `BRIDGE_TOKEN` before startup, the file may be absent or out of date. |
 | 403 | Call the loopback URL directly from your backend. Check for an `Origin` or forwarding header. |
 | 404 | Check the model alias and path. Use the `/v1` prefix for model and generation routes. |
+| 409 | The running bridge maps a replay alias to a different provider. Check your configuration and restart the bridge before retrying. |
 | 413 | Trim prior messages or retrieved passages. |
 | 429 | `queue_full` means the local queue is full. `provider_rate_limit` comes from the selected provider. |
 | 502 | Check the CLI version and model access. Invalid JSON, a tool event, an incomplete stream or excessive CLI output can also cause this error. |

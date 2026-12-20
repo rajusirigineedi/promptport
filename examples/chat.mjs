@@ -1,14 +1,10 @@
 // Run from the project root after starting the server. Requires only Node.js.
-import { readFile } from "node:fs/promises";
+import { connection, printable } from "./bridge.mjs";
 
-const port = Number(process.env.BRIDGE_PORT ?? 8787);
-const token =
-  process.env.BRIDGE_TOKEN ??
-  (await readFile(new URL("../.local/bridge.key", import.meta.url), "utf8")).trim();
-const model = process.argv[2] ?? "codex";
-const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+const { baseURL, apiKey, model } = connection();
+const res = await fetch(baseURL + "/chat/completions", {
   method: "POST",
-  headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+  headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
   redirect: "error",
   body: JSON.stringify({
     model,
@@ -27,8 +23,8 @@ const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
 });
 const data = await res.json();
 if (!res.ok) {
-  console.error(res.status, data.error.code, data.error.message);
+  console.error(res.status, printable(data.error.code), printable(data.error.message));
   process.exitCode = 1;
 } else {
-  console.log(data.choices[0].message.content);
+  console.log(printable(data.choices[0].message.content));
 }

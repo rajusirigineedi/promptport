@@ -1,13 +1,12 @@
 // Run after npm ci. In your own project, install the openai package.
 import OpenAI from "openai";
-import { readFileSync } from "node:fs";
+import { connection, printable } from "./bridge.mjs";
 
-const port = Number(process.env.BRIDGE_PORT ?? 8787);
+const { baseURL, apiKey, model } = connection();
 const client = new OpenAI({
-  apiKey:
-    process.env.BRIDGE_TOKEN ??
-    readFileSync(new URL("../.local/bridge.key", import.meta.url), "utf8").trim(),
-  baseURL: `http://127.0.0.1:${port}/v1`,
+  baseURL,
+  apiKey,
+  fetchOptions: { redirect: "error" },
   maxRetries: 0,
   timeout: 130000,
 });
@@ -18,7 +17,7 @@ let deltas = 0;
 let complete = false;
 let tokens;
 const stream = await client.chat.completions.create({
-  model: process.argv[2] ?? "codex",
+  model,
   stream: true,
   stream_options: { include_usage: true },
   messages: [
@@ -33,7 +32,7 @@ for await (const chunk of stream) {
   if (text) {
     first ??= elapsed();
     deltas++;
-    process.stdout.write(text);
+    process.stdout.write(printable(text));
   }
   if (chunk.choices[0]?.finish_reason === "stop") complete = true;
   if (chunk.usage) tokens = chunk.usage.total_tokens;

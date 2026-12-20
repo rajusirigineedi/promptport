@@ -58,8 +58,9 @@ Labels accept 1–80 ASCII letters, digits, underscores, dots, colons and hyphen
 For example, set full mode and run this from the project folder with PromptPort running. This sends one live request using your plan.
 
 ```sh
-curl -N http://127.0.0.1:8787/v1/chat/completions \
-  -H "Authorization: Bearer ${BRIDGE_TOKEN:-$(cat .local/bridge.key)}" \
+printf 'Authorization: Bearer %s\n' "${BRIDGE_TOKEN:-$(cat .local/bridge.key)}" | \
+  curl -N --noproxy '*' http://127.0.0.1:8787/v1/chat/completions \
+  -H @- \
   -H "Content-Type: application/json" \
   -H "X-PromptPort-Project: library-bot" \
   -H "X-PromptPort-Conversation: hours-17" \
@@ -84,7 +85,7 @@ npm run -s history -- show 12 --json
 
 `replay 12` prints the stored reply offline. Use `show` for the full exchange. JSON output includes raw saved content, so protect any exported files. Terminal display removes control sequences. List output includes a short preview when available.
 
-**Only `--live` resends a saved prompt.** It consumes provider allowance and can create a new entry linked to the original. The CLI uses the current local token, configured port and model alias. It reconstructs the original route, messages, streaming setting and JSON mode. The CLI's default upstream model may have changed. Selecting another alias sends the saved content, including any retrieved passages, to that provider.
+**Only `--live` resends a saved prompt.** It consumes provider allowance and can create a new entry linked to the original. The CLI checks for the running bridge through this project’s private control socket. It uses the current local token and verifies the selected provider against the running configuration. Run the command from the folder where you started PromptPort. It reconstructs the original route, messages, streaming setting and JSON mode. The CLI's default upstream model may have changed. Selecting another alias sends the saved content, including any retrieved passages, to that provider.
 
 ```sh
 npm run history -- replay 12 --live
