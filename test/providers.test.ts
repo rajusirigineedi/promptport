@@ -49,6 +49,9 @@ test("unexpected agent activity and tool events abort each stream", () => {
         event: { type: "content_block_start", content_block: { type: "tool_use" } },
       },
     ],
+    [claude, { type: "system", subtype: "init", mcp_servers: ["active"] }],
+    [claude, { type: "system", subtype: "init", tools: "unknown" }],
+    [claude, { type: "result", subtype: "success", stop_reason: "tool_use" }],
     [gemini, { type: "tool_use", tool_name: "shell" }],
     [codex, { type: "item.completed", item: { type: "mcp_tool_call" } }],
   ];
@@ -144,4 +147,14 @@ test("queue preserves FIFO, removes cancellations, limits overflow, and recovers
   await assert.rejects(c, /expected/);
   await d;
   assert.deepEqual(order, [1, 3, 4]);
+});
+
+test("Gemini snapshots add the missing suffix exactly once", () => {
+  const decoder = gemini.decoder();
+  const update = (content: string, delta: boolean) =>
+    decoder.push({ type: "message", role: "assistant", content, delta });
+  assert.equal(update("Good", true), "Good");
+  assert.equal(update("Good morning", false), " morning");
+  assert.equal(update("Good morning", false), "");
+  assert.throws(() => update("Different", false), { code: "invalid_cli_output" });
 });

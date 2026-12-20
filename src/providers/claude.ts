@@ -1,6 +1,6 @@
 import { authError, malformed, providerError, toolError } from "../core/errors.ts";
 import type { Provider, Usage } from "../core/types.ts";
-import { count, record, usage } from "./events.ts";
+import { count, record, unsent, usage } from "./events.ts";
 
 export const claude: Provider = {
   id: "claude",
@@ -53,15 +53,17 @@ export const claude: Provider = {
       push(event) {
         const e = record(event);
         if (done) malformed();
-        if (e.type === "system" && e.subtype === "init" && typeof e.model === "string")
-          upstream = e.model;
         if (e.type === "error") throw providerError("claude", JSON.stringify(e));
-        if (
-          e.type === "system" &&
-          e.subtype === "init" &&
-          ["tools", "mcp_servers"].some((k) => Array.isArray(e[k]) && e[k].length)
-        )
+        if (e.type === "tool_use" || e.type === "tool_result" || e.stop_reason === "tool_use")
           toolError();
+        if (e.type === "system" && e.subtype === "init") {
+          if (typeof e.model === "string") upstream = e.model;
+          for (const field of ["tools", "mcp_servers"]) {
+            const active = e[field];
+            if (active !== undefined && (!Array.isArray(active) || active.length)) toolError();
+          }
+          return;
+        }
         if (e.type === "stream_event") {
           const part = record(e.event);
           if (
@@ -102,9 +104,7 @@ export const claude: Provider = {
               cached,
             );
           }
-          if (typeof e.result !== "string" || !e.result.startsWith(sent)) malformed();
-          // Some CLI versions emit the whole answer, others also emit deltas.
-          return e.result.slice(sent.length);
+          return unsent(e.result, sent);
         }
         return undefined;
       },

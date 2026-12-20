@@ -1,56 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { BridgeError, safeError } from "../core/errors.ts";
+import { BridgeError, safeError, bad } from "../core/errors.ts";
 import type { Generate, Settings } from "../core/types.ts";
 import { startRecord } from "../history/record.ts";
 import type { History } from "../history/store.ts";
+import { authorize, readBody } from "./http.ts";
 import { decode, lookup } from "./request.ts";
 import { sendJSON, output } from "./output.ts";
-
-function authorize(req: IncomingMessage, key: Buffer) {
-  const { host, origin, authorization } = req.headers;
-  const port = req.socket.localPort;
-  if (
-    ![`127.0.0.1:${port}`, `localhost:${port}`].includes(host ?? "") ||
-    origin !== undefined ||
-    req.headers["forwarded"] !== undefined ||
-    Object.keys(req.headers).some((k) => k.startsWith("x-forwarded-"))
-  )
-    throw new BridgeError(403, "local_only", "Only direct loopback clients are allowed.");
-  const got = Buffer.from(authorization ?? "");
-  if (got.length !== key.length || !timingSafeEqual(got, key))
-    throw new BridgeError(
-      401,
-      "invalid_api_key",
-      "Provide your local bridge token as a bearer credential.",
-    );
-}
-
-async function readBody(req: IncomingMessage, limit: number) {
-  const type = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
-  if (type !== "application/json" || (req.headers["content-encoding"] ?? "identity") !== "identity")
-    throw new BridgeError(415, "unsupported_media_type", "Use uncompressed application/json.");
-  const tooLarge = new BridgeError(
-    413,
-    "request_too_large",
-    "Request exceeds the configured byte limit.",
-  );
-  if (Number(req.headers["content-length"]) > limit) throw tooLarge;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > limit) throw tooLarge;
-    chunks.push(chunk);
-  }
-  try {
-    const raw = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-    return JSON.parse(raw) as unknown;
-  } catch {
-    throw new BridgeError(400, "invalid_json", "Body must be valid UTF-8 JSON.");
-  }
-}
 
 export function service(config: Settings, token: string, generate: Generate, history?: History) {
   const key = Buffer.from("Bearer " + token);
@@ -108,15 +65,26 @@ export function service(config: Settings, token: string, generate: Generate, his
         return sendJSON(res, 200, model(name));
       }
       const route = path === "/v1/responses" ? "responses" : "chat";
-      const body = await readBody(req, config.maxRequestBytes);
-      const request = decode(body, route, config);
+      const request = decode(await readBody(req, config.maxRequestBytes), route, config);
+      if (request.messages.some((m) => m.content.includes(token)))
+        bad(
+          route === "chat" ? "messages" : "input",
+          "Remove the local bridge token from the prompt.",
+        );
+
+      const expected = req.headers["x-promptport-expected-provider"];
+      if (expected !== undefined && expected !== request.target.provider)
+        throw new BridgeError(
+          409,
+          "provider_changed",
+          "The active model points to a different provider.",
+        );
+
       if (history)
         log = startRecord({
           history,
           route,
           request,
-          target: lookup(config, request.model),
-          storeFalse: (body as { store?: unknown }).store === false,
           headers: req.headers,
           key: token,
           requestId,
@@ -166,6 +134,7 @@ export function service(config: Settings, token: string, generate: Generate, his
   }
   const server = createServer(
     {
+      maxHeaderSize: 16384,
       requestTimeout: 20000,
       headersTimeout: 10000,
       keepAliveTimeout: 5000,
@@ -175,6 +144,8 @@ export function service(config: Settings, token: string, generate: Generate, his
       handle(req, res).catch(() => res.destroy());
     },
   );
+  // Enforce the byte cap above without silently discarding later headers.
+  server.maxHeadersCount = 0;
   server.maxConnections = 64;
   server.maxRequestsPerSocket = 500;
   return {

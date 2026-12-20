@@ -1,6 +1,6 @@
 import { authError, BridgeError, malformed, providerError, toolError } from "../core/errors.ts";
 import type { JsonChannel, StreamSession, Usage } from "../core/types.ts";
-import { record, usage } from "./events.ts";
+import { record, unsent, usage } from "./events.ts";
 
 type Fields = Record<string, unknown>;
 
@@ -43,9 +43,9 @@ function answers() {
         if (sent) malformed();
         return;
       }
-      if (typeof item.text !== "string" || !item.text.startsWith(sent)) malformed();
+      const suffix = unsent(item.text, sent);
       completed = true;
-      return item.text.slice(sent.length);
+      return suffix;
     },
     validate() {
       if (active || !completed) malformed();
@@ -105,12 +105,15 @@ export function codexStream(
         break;
       case 3: {
         const thread = record(result.thread);
+        const sandbox = record(result.sandbox);
         if (
           thread.ephemeral !== true ||
           result.modelProvider !== "openai" ||
           result.approvalPolicy !== "never" ||
-          record(result.sandbox).type !== "readOnly" ||
-          (Array.isArray(result.instructionSources) && result.instructionSources.length > 0)
+          sandbox.type !== "readOnly" ||
+          sandbox.networkAccess !== false ||
+          !Array.isArray(result.instructionSources) ||
+          result.instructionSources.length > 0
         )
           throw new BridgeError(
             502,

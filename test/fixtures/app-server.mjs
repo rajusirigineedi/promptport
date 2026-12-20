@@ -28,7 +28,7 @@ export async function startTurn(emit) {
       thread: { id: "thread", ephemeral: true },
       modelProvider: "openai",
       approvalPolicy: "never",
-      sandbox: { type: "readOnly" },
+      sandbox: { type: "readOnly", networkAccess: false },
       instructionSources: [],
     },
   });

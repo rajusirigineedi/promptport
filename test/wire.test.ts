@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { example } from "../examples/new-provider.ts";
-import { isolated } from "../src/core/generate.ts";
+import { isolated } from "../src/core/isolated.ts";
 import { runProvider } from "../src/core/process.ts";
 
 for (const wire of ["json", "text"] as const) {

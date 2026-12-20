@@ -1,16 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HistoryMode, HistoryOptions, Message } from "../core/types.ts";
-import type { Route } from "../api/request.ts";
+import {
+  checkDirectory,
+  ensurePrivateFile,
+  privateFileExists,
+  readPrivateText,
+} from "../core/private-files.ts";
+import type { HistoryMode, HistoryOptions, Message, Route } from "../core/types.ts";
 
 export const statuses = ["ok", "incomplete", "error", "cancelled"] as const;
 export type Status = (typeof statuses)[number];
@@ -52,7 +50,7 @@ export interface Filters {
   model?: string;
   status?: Status;
   search?: string;
-  project?: string;
+  project?: string | null;
   conversation?: string;
   days?: number;
 }
@@ -112,6 +110,7 @@ function where(filter: Filters, matches?: string) {
       values.push(filter[key]);
     }
   }
+  if (filter.project === null) terms.push("project IS NULL");
   if (filter.days) {
     terms.push("started >= ?");
     values.push(Date.now() - filter.days * 86400000);
@@ -123,38 +122,37 @@ function where(filter: Filters, matches?: string) {
   return { sql: terms.length ? " WHERE " + terms.join(" AND ") : "", values };
 }
 
-function privateFile(path: string) {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return false;
-  if (!stat.isFile() || stat.nlink !== 1 || stat.mode & 0o077)
-    throw new Error("History requires private regular files (mode 600) in .local.");
-  return true;
-}
-
 // A project-local mode override is read on each request. Turning capture off
 // never requires a restart, and does not silently erase previously saved rows.
 export class History {
   readonly options: HistoryOptions;
   readonly file: string;
+  private readonly directory: string;
   private readonly preference: string;
   private connection?: DatabaseSync;
+  private persistent = false;
+  private search?: { term: string; version: string; ids: string };
 
   constructor(directory: string, options: HistoryOptions) {
+    this.directory = directory;
     this.options = options;
     this.file = join(directory, "history.sqlite");
     this.preference = join(directory, "history.mode");
   }
 
   mode(): HistoryMode {
-    if (!privateFile(this.preference)) return this.options.mode;
-    const value = readFileSync(this.preference, "utf8").trim();
+    checkDirectory(this.directory);
+    const value = readPrivateText(this.preference, 32);
+    if (value === undefined) return this.options.mode;
     if (value !== "off" && value !== "metrics" && value !== "full")
       throw new Error("Invalid local history mode.");
     return value;
   }
   setMode(mode: HistoryMode | "default") {
+    checkDirectory(this.directory);
+    const exists = privateFileExists(this.preference);
     if (mode === "default") {
-      if (privateFile(this.preference)) unlinkSync(this.preference);
+      if (exists) unlinkSync(this.preference);
       return;
     }
     const tmp = this.preference + "." + randomUUID();
@@ -165,18 +163,16 @@ export class History {
   // An empty, disabled installation never creates a database. An in-memory
   // read view keeps the CLI usable until the first real request arrives.
   private db(write = false) {
-    if (this.connection && (this.persistent || (!write && !existsSync(this.file))))
-      return this.connection;
-    this.close();
-    if (write && !privateFile(this.file)) {
-      try {
-        writeFileSync(this.file, "", { mode: 0o600, flag: "wx" });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      }
+    checkDirectory(this.directory);
+    const disk = privateFileExists(this.file);
+    if (disk || write) {
+      for (const suffix of ["-wal", "-shm", "-journal"]) privateFileExists(this.file + suffix);
     }
-    const disk = privateFile(this.file);
-    const db = new DatabaseSync(disk ? this.file : ":memory:");
+    if (this.connection && this.persistent === disk && (disk || !write)) return this.connection;
+    this.close();
+    if (!disk && write) ensurePrivateFile(this.file, "");
+    const persistent = disk || write;
+    const db = new DatabaseSync(persistent ? this.file : ":memory:");
     try {
       db.exec(
         "PRAGMA busy_timeout=200; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON;",
@@ -184,11 +180,11 @@ export class History {
       const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
       if (version > 1) throw new Error("This history database needs a newer PromptPort.");
       if (version === 0) db.exec(schema);
-      if (disk) {
+      if (persistent) {
         db.exec("PRAGMA journal_mode=WAL;");
         this.trim(db);
       }
-      this.persistent = disk;
+      this.persistent = persistent;
       this.connection = db;
       return db;
     } catch (error) {
@@ -196,7 +192,6 @@ export class History {
       throw error;
     }
   }
-  private persistent = false;
   close() {
     this.connection?.close();
     this.connection = undefined;
@@ -249,7 +244,6 @@ export class History {
   }
   // The browser uses the same matches for totals, model groups and paging.
   // Cache only IDs and invalidate on writes from this or another connection.
-  private search?: { term: string; version: string; ids: string };
   version() {
     const db = this.db();
     const external = db.prepare("PRAGMA data_version").get()?.data_version;
@@ -263,14 +257,14 @@ export class History {
     if (this.search?.term !== term || this.search.version !== version) {
       const rows = this.db()
         .prepare(
-          `SELECT id FROM requests WHERE (instr(lower(requestId),lower(?)) OR instr(lower(model),lower(?))
-      OR instr(lower(project),lower(?)) OR instr(lower(conversation),lower(?))
-      OR instr(lower(provider),lower(?)) OR instr(lower(upstream),lower(?))
-      OR id IN (SELECT t.id FROM transcripts t WHERE instr(lower(t.reply),lower(?))
+          `SELECT id FROM requests WHERE (instr(lower(requestId),lower($term)) OR instr(lower(model),lower($term))
+      OR instr(lower(project),lower($term)) OR instr(lower(conversation),lower($term))
+      OR instr(lower(provider),lower($term)) OR instr(lower(upstream),lower($term))
+      OR id IN (SELECT t.id FROM transcripts t WHERE instr(lower(t.reply),lower($term))
         OR EXISTS (SELECT 1 FROM json_each(t.messages) m
-        WHERE instr(lower(json_extract(m.value,'$.content')),lower(?)))))`,
+        WHERE instr(lower(json_extract(m.value,'$.content')),lower($term)))))`,
         )
-        .all(term, term, term, term, term, term, term, term);
+        .all({ $term: term });
       this.search = { term, version, ids: JSON.stringify(rows.map((row) => row.id)) };
     }
     return where(filter, this.search.ids);

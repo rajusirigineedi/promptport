@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { once } from "node:events";
-import type { Generation, Result, Usage } from "../core/types.ts";
+import type { Generation, Result, Route, Usage } from "../core/types.ts";
 import type { BridgeError } from "../core/errors.ts";
-import type { Route } from "./request.ts";
 
 export function sendJSON(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });

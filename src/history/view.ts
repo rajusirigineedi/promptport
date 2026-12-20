@@ -19,7 +19,9 @@ function cells(ch: string) {
   return /[\p{Mark}\u200d]/u.test(ch) ? 0 : wide.test(ch) ? 2 : 1;
 }
 function width(s: string) {
-  return Array.from(stripVTControlCharacters(s)).reduce((n, ch) => n + cells(ch), 0);
+  let size = 0;
+  for (const ch of stripVTControlCharacters(s)) size += cells(ch);
+  return size;
 }
 function cut(s: string, n: number) {
   if (n <= 0) return "";
@@ -132,13 +134,8 @@ export class View {
     return left + " ".repeat(space) + right;
   }
   heading(mode: HistoryMode, page: string, demo = false) {
-    const label = demo
-      ? "◇  DEMO"
-      : mode === "full"
-        ? "●  Full history"
-        : mode === "metrics"
-          ? "◐  Metrics only"
-          : "○  History off";
+    const labels = { off: "○  History off", metrics: "◐  Metrics only", full: "●  Full history" };
+    const label = demo ? "◇  DEMO" : labels[mode];
     const title =
       this.ink("◆ PromptPort", "aqua", true) + this.dim("  /  ") + this.ink(page, "white", true);
     return this.between(title, this.ink(label, demo ? "amber" : mode === "off" ? "muted" : "aqua"));
@@ -289,7 +286,7 @@ export class View {
     const out: string[] = [];
     const add = (s: string) => out.push(...wrap(s, this.w));
     const section = (title: string, text: string, tone: Tone) => {
-      out.push("", this.ink(cut("╭─ " + title, this.w), tone, true));
+      out.push("", this.ink(cut("╭─ " + single(title), this.w), tone, true));
       for (const line of wrap(text, this.w - 3)) out.push(this.ink("│  ", tone) + line);
       out.push(this.ink("╰─", tone));
     };

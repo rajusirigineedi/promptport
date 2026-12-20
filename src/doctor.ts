@@ -1,4 +1,4 @@
-import { isolated } from "./core/generate.ts";
+import { isolated } from "./core/isolated.ts";
 import type { Settings } from "./core/types.ts";
 import { providers } from "./providers/index.ts";
 import { executable, probe } from "./core/process.ts";

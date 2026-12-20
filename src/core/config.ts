@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync, mkdirSync, writeFileSync, statSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { ensurePrivateFile, privateDirectory, readPrivateText } from "./private-files.ts";
 import { resolve } from "node:path";
 import type { Provider, Settings, Target } from "./types.ts";
 
@@ -79,30 +80,13 @@ export function settings(registry: ReadonlyMap<string, Provider>): Settings {
   };
 }
 
-export function privateDirectory() {
-  const dir = resolve(".local");
-  mkdirSync(dir, { mode: 0o700, recursive: true });
-  if (realpathSync(dir) !== dir || statSync(dir).mode & 0o077)
-    throw new Error("Use a private .local directory (mode 700).");
-  return dir;
-}
-
-export function token() {
+export function token({ create = true } = {}) {
   let value = process.env.BRIDGE_TOKEN;
   if (value === undefined) {
-    const dir = privateDirectory();
-    const file = resolve(dir, "bridge.key");
-    try {
-      writeFileSync(file, randomBytes(32).toString("base64url") + "\n", {
-        mode: 0o600,
-        flag: "wx",
-      });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (realpathSync(file) !== file || !statSync(file).isFile() || statSync(file).mode & 0o077)
-      throw new Error("Use a private .local/bridge.key (mode 600).");
-    value = readFileSync(file, "utf8").trim();
+    const file = resolve(privateDirectory(), "bridge.key");
+    if (create) ensurePrivateFile(file, randomBytes(32).toString("base64url") + "\n");
+    value = readPrivateText(file, 512);
+    if (!value) throw new Error("Missing local token. Check the bridge folder and BRIDGE_TOKEN.");
   }
   if (!/^[a-zA-Z0-9._~+\/-]{16,256}$/.test(value))
     throw new Error("Use a 16–256 character URL-safe BRIDGE_TOKEN.");

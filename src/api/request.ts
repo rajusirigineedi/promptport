@@ -1,7 +1,6 @@
 import { BridgeError, bad } from "../core/errors.ts";
-import type { Generation, Message, Settings } from "../core/types.ts";
+import type { Generation, Message, Route, Settings } from "../core/types.ts";
 
-export type Route = "chat" | "responses";
 type Obj = Record<string, unknown>;
 function object(value: unknown, at: string): Obj {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -48,7 +47,7 @@ function content(value: unknown, at: string, route: Route) {
   return text(merged, at);
 }
 
-function history(value: unknown, route: Route): Message[] {
+function parseMessages(value: unknown, route: Route): Message[] {
   if (route === "responses" && typeof value === "string")
     return [{ role: "user", content: text(value, "input") }];
   const name = route === "chat" ? "messages" : "input";
@@ -67,14 +66,15 @@ function history(value: unknown, route: Route): Message[] {
 }
 
 export function lookup(settings: Settings, id: string) {
-  if (!settings.models.has(id))
+  const target = settings.models.get(id);
+  if (!target)
     throw new BridgeError(
       404,
       "model_not_found",
       "Unknown model. See GET /v1/models for configured aliases.",
       "model",
     );
-  return settings.models.get(id)!;
+  return target;
 }
 
 export function decode(value: unknown, route: Route, settings: Settings): Generation {
@@ -86,7 +86,7 @@ export function decode(value: unknown, route: Route, settings: Settings): Genera
       : ["input", "instructions", "text", "background"];
   only(r, [...common, ...specific]);
   const model = text(r.model, "model");
-  lookup(settings, model);
+  const target = lookup(settings, model);
   for (const key of ["store", "background", "parallel_tool_calls"]) {
     if (r[key] != null && r[key] !== false)
       bad(key, "This bridge is stateless and only supports text.");
@@ -97,7 +97,7 @@ export function decode(value: unknown, route: Route, settings: Settings): Genera
     bad("tool_choice", "Tool calling is unavailable.");
   if (r.n != null && r.n !== 1) bad("n", "Only one completion is supported.");
   if (r.stream != null && typeof r.stream !== "boolean") bad("stream", "Expected a boolean.");
-  const messages = history(route === "chat" ? r.messages : r.input, route);
+  const messages = parseMessages(route === "chat" ? r.messages : r.input, route);
   if (r.instructions != null)
     messages.unshift({ role: "developer", content: text(r.instructions, "instructions") });
   let includeUsage = false;
@@ -123,5 +123,13 @@ export function decode(value: unknown, route: Route, settings: Settings): Genera
       bad(key, "Only text and json_object are supported.");
     json = f.type === "json_object";
   }
-  return { model, stream: r.stream === true, includeUsage, json, messages };
+  return {
+    model,
+    target,
+    noStore: r.store === false,
+    stream: r.stream === true,
+    includeUsage,
+    json,
+    messages,
+  };
 }

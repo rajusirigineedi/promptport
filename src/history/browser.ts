@@ -5,6 +5,28 @@ import { View, clean, num } from "./view.ts";
 type Page = "Requests" | "Usage" | "Conversation" | "Playback" | "Recording" | "Delete";
 const hint = "↑↓ move   Enter open   / search   Tab usage   c capture   q quit";
 
+function move(current: number, max: number, height: number, name?: string) {
+  switch (name) {
+    case "home":
+      return 0;
+    case "end":
+      return max;
+    case "up":
+    case "k":
+      return current - 1;
+    case "down":
+    case "j":
+      return current + 1;
+    case "pageup":
+      return current - height;
+    case "pagedown":
+    case "space":
+      return current + height;
+    default:
+      return current;
+  }
+}
+
 export async function browse(store: History, initial: Filters, demo: boolean, color: boolean) {
   const { stdin, stdout } = process;
   let page: Page = "Requests";
@@ -212,25 +234,13 @@ export async function browse(store: History, initial: Filters, demo: boolean, co
         else if (page === "Conversation" && char === "d" && !demo) viewPage("Delete");
         else if (page === "Conversation" && char === "t") {
           if (detail?.conversation) {
-            filter = { conversation: detail.conversation, project: detail.project ?? undefined };
+            filter = { conversation: detail.conversation, project: detail.project };
             reset();
             viewPage("Requests");
           } else notice = "No conversation label. Use X-PromptPort-Conversation.";
         } else {
-          const step =
-            name === "up" || char === "k"
-              ? -1
-              : name === "down" || char === "j"
-                ? 1
-                : name === "pageup"
-                  ? -height
-                  : name === "pagedown" || name === "space"
-                    ? height
-                    : 0;
-          const move = (i: number, max: number) =>
-            name === "home" ? 0 : name === "end" ? max : i + step;
-          if (page === "Requests") selected = move(selected, total - 1);
-          else scroll = move(scroll, maxScroll);
+          if (page === "Requests") selected = move(selected, total - 1, height, name);
+          else scroll = move(scroll, maxScroll, height, name);
         }
         refresh();
       } catch (error) {

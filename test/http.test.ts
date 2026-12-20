@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { request as httpRequest } from "node:http";
 import { service } from "../src/api/server.ts";
-import { generator, isolated } from "../src/core/generate.ts";
+import { isolated } from "../src/core/isolated.ts";
+import { generator } from "../src/core/generate.ts";
 import { settings } from "../src/core/config.ts";
 import { providers } from "../src/providers/index.ts";
 import type { Settings } from "../src/core/types.ts";
@@ -375,3 +376,48 @@ for (const prompt of ["partial-error", "mismatch"]) {
     }
   });
 }
+
+test("ambiguous authentication, payload and proxy headers fail before generation", async () => {
+  const cases: [string, string | string[], number][] = [
+    ["Authorization", [headers.authorization, headers.authorization], 400],
+    ["Content-Type", ["application/json", "application/json"], 400],
+    ["Content-Encoding", ["identity", "identity"], 400],
+    ["Via", "local-proxy", 403],
+    ["X-Forwarded", "local-proxy", 403],
+  ];
+  for (const [field, value, expected] of cases) {
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = httpRequest(
+        base + chat,
+        {
+          method: "POST",
+          headers: { ...headers, [field]: value },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify(ask("sample")));
+    });
+    assert.equal(status, expected, field);
+  }
+});
+
+test("local credentials are rejected before the provider sees any prompt", async () => {
+  const parts = [localToken.slice(0, 5), localToken.slice(5)].map((text) => ({
+    type: "text",
+    text,
+  }));
+  const prompts = [
+    { model: "codex", messages: [{ role: "user", content: parts }] },
+    { model: "claude", instructions: localToken, input: "hello" },
+    { model: "gemini", input: localToken },
+  ];
+  for (const data of prompts) {
+    const response = await post("messages" in data ? chat : responses, data);
+    assert.equal(response.status, 400);
+    assert.ok(!(await response.text()).includes(localToken));
+  }
+});

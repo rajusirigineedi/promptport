@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util";
-import { privateDirectory, settings, token } from "../core/config.ts";
-import { isolated } from "../core/generate.ts";
+import { settings } from "../core/config.ts";
+import { isolated } from "../core/isolated.ts";
+import { privateDirectory } from "../core/private-files.ts";
+import type { Settings } from "../core/types.ts";
 import { providers } from "../providers/index.ts";
 import { browse } from "./browser.ts";
 import { History, statuses, type Filters, type Status } from "./store.ts";
@@ -39,7 +41,7 @@ function integer(raw: string | undefined, what: string, min = 1, max = Number.MA
   return n;
 }
 
-async function main() {
+function parseCommand() {
   const { values: v, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -58,11 +60,12 @@ async function main() {
     },
   });
   const [cmd, arg, ...extra] = positionals;
-  if (v.help || cmd === "help") return console.log(help);
+  if (v.help || cmd === "help") return;
   if (extra.length || (arg !== undefined && !["show", "replay", "delete"].includes(cmd ?? "")))
     throw new Error("Unexpected argument. Use npm run history -- help.");
   if (v.live && cmd !== "replay") throw new Error("--live applies only to replay.");
-  if (v.status && !statuses.includes(v.status as Status)) throw new Error("Unknown status.");
+  if (v.status !== undefined && !statuses.includes(v.status as Status))
+    throw new Error("Unknown status.");
   if (v.json && cmd && !["list", "stats", "show", "status"].includes(cmd))
     throw new Error("--json applies to list, stats, show or status.");
   const filter: Filters = {
@@ -84,132 +87,127 @@ async function main() {
   if (cmd === "stats" && hasPage) throw new Error("Paging is only available for lists.");
   if (v.yes && cmd !== "clear" && cmd !== "delete")
     throw new Error("--yes applies only to deletion.");
-  const config = settings(providers);
+  if (cmd === "replay" && v.model !== undefined && !v.live)
+    throw new Error("Choose --live explicitly to send a saved prompt to a model.");
+  const interactive =
+    (!cmd || cmd === "demo") && !v.json && !hasPage && process.stdin.isTTY && process.stdout.isTTY;
+  return { cmd, arg, filter, limit, offset, interactive, flags: v };
+}
+
+type Command = NonNullable<ReturnType<typeof parseCommand>>;
+const json = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+const notices = {
+  full: "New prompts and replies are saved locally in plaintext.",
+  metrics: "New requests save usage and timing only.",
+  off: "Existing entries are retained.",
+};
+
+function printStatus(history: History, asJson: boolean) {
+  const { retentionDays, maxEntries } = history.options;
+  const mode = history.mode();
+  const requests = history.stats().totals.requests;
+  if (asJson) return json({ mode, file: history.file, retentionDays, maxEntries, requests });
+  console.log(`PromptPort · ${mode} · ${requests} saved requests`);
+  console.log(clean(history.file));
+  console.log(`Retention · ${retentionDays} days, up to ${maxEntries} requests.`);
+}
+
+function printList(history: History, view: View, command: Command) {
+  const { cmd, filter, limit, offset, flags } = command;
+  const stats = cmd === "stats";
+  const rows = stats ? [] : history.list(filter, limit, offset);
+  if (flags.json) return json(stats ? history.stats(filter) : rows);
+
+  const mode = history.mode();
+  const { totals, models } = history.stats(filter);
+  const lines = [
+    view.heading(mode, stats ? "Usage" : "Requests", cmd === "demo"),
+    view.rule(),
+    view.strip(totals),
+    "",
+  ];
+  if (stats) {
+    lines.push(...view.summary(totals, models));
+  } else if (rows.length) {
+    const range = `${offset + 1}–${offset + rows.length} of ${totals.requests}`;
+    lines.push(
+      ...view.table(rows),
+      view.rule(),
+      view.dim(`Showing ${range}   ·   npm run history -- show ID`),
+    );
+  } else {
+    lines.push(...view.empty(mode, !!totals.requests || Object.values(filter).some(Boolean)));
+    if (!totals.requests && mode === "off")
+      lines.push("", "npm run history -- on    ·    npm run history -- metrics");
+  }
+  console.log(lines.map((line) => " " + view.line(line)).join("\n"));
+}
+
+async function execute(history: History, config: Settings, command: Command) {
+  const { cmd, arg, flags } = command;
   const color =
     !!process.stdout.isTTY && process.env.NO_COLOR === undefined && process.env.TERM !== "dumb";
   const view = new View(process.stdout.columns || 112, color);
-  const json = (value: unknown) => console.log(JSON.stringify(value, null, 2));
-  const print = (lines: string[]) => console.log(lines.map((s) => " " + view.line(s)).join("\n"));
+  switch (cmd) {
+    case "status":
+      return printStatus(history, !!flags.json);
+    case "off":
+    case "on":
+    case "full":
+    case "metrics":
+    case "default": {
+      history.setMode(cmd === "on" ? "full" : cmd);
+      const mode = history.mode();
+      return console.log(`PromptPort history · ${mode}. ${notices[mode]}`);
+    }
+    case "clear":
+    case "delete": {
+      if (!flags.yes) throw new Error("Deletion requires --yes.");
+      const n = cmd === "clear" ? history.clear() : history.remove(integer(arg, "request ID"));
+      return console.log(`Deleted ${n} request(s).`);
+    }
+    case "show":
+    case "replay": {
+      const row = history.get(integer(arg, "request ID"));
+      if (!row) throw new Error("Request not found or expired.");
+      if (cmd === "show") {
+        if (flags.json) return json(row);
+        const heading = view.heading(history.mode(), "Conversation");
+        return console.log([heading, view.rule(), ...view.detail(row)].join("\n"));
+      }
+      if (flags.live) return live(row, config, flags.model);
+      if (!row.reply) throw new Error("No saved reply for this request.");
+      return console.log(clean(row.reply));
+    }
+    case undefined:
+    case "list":
+    case "stats":
+    case "demo":
+      if (command.interactive) return browse(history, command.filter, cmd === "demo", color);
+      return printList(history, view, command);
+    default:
+      throw new Error("Unknown command. Use npm run history -- help.");
+  }
+}
 
-  async function run(history: History, demo = false) {
+async function main() {
+  const command = parseCommand();
+  if (!command) return console.log(help);
+  const config = settings(providers);
+  const demo = command.cmd === "demo";
+  const run = async (dir: string) => {
+    const history = new History(
+      dir,
+      demo ? { mode: "full", retentionDays: 30, maxEntries: 100 } : config.history,
+    );
     try {
       if (demo) samples(history);
-      if (
-        cmd === "off" ||
-        cmd === "on" ||
-        cmd === "full" ||
-        cmd === "metrics" ||
-        cmd === "default"
-      ) {
-        history.setMode(cmd === "on" ? "full" : cmd);
-        const mode = history.mode();
-        console.log(
-          "PromptPort history · " +
-            mode +
-            ". " +
-            (mode === "full"
-              ? "New prompts and replies are saved locally in plaintext."
-              : mode === "metrics"
-                ? "New requests save usage and timing only."
-                : "Existing entries are retained."),
-        );
-        return;
-      }
-      if (cmd === "clear" || cmd === "delete") {
-        if (!v.yes) throw new Error("Deletion requires --yes.");
-        const n = cmd === "clear" ? history.clear() : history.remove(integer(arg, "request ID"));
-        console.log("Deleted " + n + " request(s).");
-        return;
-      }
-      const mode = history.mode();
-      if (cmd === "status") {
-        const status = {
-          mode,
-          file: history.file,
-          retentionDays: history.options.retentionDays,
-          maxEntries: history.options.maxEntries,
-          requests: history.stats().totals.requests,
-        };
-        if (v.json) return json(status);
-        console.log(
-          "PromptPort · " +
-            mode +
-            " · " +
-            status.requests +
-            " saved requests\n" +
-            status.file +
-            "\nRetention · " +
-            status.retentionDays +
-            " days, up to " +
-            status.maxEntries +
-            " requests.",
-        );
-        return;
-      }
-      if (cmd === "show" || cmd === "replay") {
-        const row = history.get(integer(arg, "request ID"));
-        if (!row) throw new Error("Request not found or expired.");
-        if (cmd === "show") {
-          if (v.json) return json(row);
-          // Full transcripts may be piped into a pager. Do not truncate them.
-          return console.log(
-            [view.heading(mode, "Conversation"), view.rule(), ...view.detail(row)].join("\n"),
-          );
-        }
-        if (!v.live) {
-          if (v.model)
-            throw new Error("Choose --live explicitly to send a saved prompt to a model.");
-          if (!row.reply) throw new Error("No saved reply for this request.");
-          return console.log(clean(row.reply));
-        }
-        await live(row, config, token(), v.model);
-        return;
-      }
-      if (cmd && !["list", "stats", "demo"].includes(cmd))
-        throw new Error("Unknown command. Use npm run history -- help.");
-      if ((!cmd || demo) && !v.json && !hasPage && process.stdin.isTTY && process.stdout.isTTY)
-        return await browse(history, filter, demo, color);
-      const { totals, models } = history.stats(filter);
-      const stats = cmd === "stats";
-      const rows = stats ? [] : history.list(filter, limit, offset);
-      if (v.json) return json(stats ? { totals, models } : rows);
-      const lines = [
-        view.heading(mode, stats ? "Usage" : "Requests", demo),
-        view.rule(),
-        view.strip(totals),
-        "",
-      ];
-      if (stats) lines.push(...view.summary(totals, models));
-      else if (rows.length)
-        lines.push(
-          ...view.table(rows),
-          view.rule(),
-          view.dim(
-            "Showing " +
-              (offset + 1) +
-              "–" +
-              (offset + rows.length) +
-              " of " +
-              totals.requests +
-              "   ·   npm run history -- show ID",
-          ),
-        );
-      else
-        lines.push(
-          ...view.empty(mode, !!totals.requests || Object.values(filter).some(Boolean)),
-          "",
-          "npm run history -- on    ·    npm run history -- metrics",
-        );
-      print(lines);
+      await execute(history, config, command);
     } finally {
       history.close();
     }
-  }
-  if (cmd === "demo")
-    return isolated((dir) =>
-      run(new History(dir, { mode: "full", retentionDays: 30, maxEntries: 100 }), true),
-    );
-  await run(new History(privateDirectory(), config.history));
+  };
+  return demo ? isolated(run) : run(privateDirectory());
 }
 
 // A pager may close its input before a long conversation is finished.

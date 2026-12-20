@@ -22,7 +22,7 @@ const thread = {
   thread: { id: "t", ephemeral: true },
   modelProvider: "openai",
   approvalPolicy: "never",
-  sandbox: { type: "readOnly" },
+  sandbox: { type: "readOnly", networkAccess: false },
   instructionSources: [],
 };
 
@@ -36,6 +36,10 @@ test("Codex verifies account and restrictions before transmitting the prompt", (
   for (const change of [
     { approvalPolicy: "on-request" },
     { sandbox: { type: "dangerFullAccess" } },
+    { sandbox: { type: "readOnly" } },
+    { sandbox: { type: "readOnly", networkAccess: true } },
+    { instructionSources: undefined },
+    { instructionSources: "unknown" },
     { modelProvider: "custom" },
     { thread: { id: "t", ephemeral: false } },
     { instructionSources: ["extra"] },

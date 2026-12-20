@@ -6,6 +6,13 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+// A CLI may end a stream with a snapshot of the entire answer. Never
+// duplicate text already sent, or silently accept a conflicting snapshot.
+export function unsent(snapshot: unknown, sent: string) {
+  if (typeof snapshot !== "string" || !snapshot.startsWith(sent)) malformed();
+  return snapshot.slice(sent.length);
+}
+
 export function count(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
@@ -18,6 +25,6 @@ export function usage(
 ): Usage | undefined {
   const i = count(input),
     o = count(output);
-  if (i === undefined || o === undefined) return undefined;
+  if (i === undefined || o === undefined || !Number.isSafeInteger(i + o)) return undefined;
   return { input: i, output: o, cached: count(cached), reasoning: count(reasoning) };
 }

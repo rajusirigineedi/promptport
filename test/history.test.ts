@@ -2,14 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  symlinkSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { control } from "../src/control.ts";
 import { service } from "../src/api/server.ts";
 import { settings } from "../src/core/config.ts";
 import { BridgeError } from "../src/core/errors.ts";
-import { isolated } from "../src/core/generate.ts";
+import { isolated } from "../src/core/isolated.ts";
 import type { Generate, HistoryMode } from "../src/core/types.ts";
 import { providers } from "../src/providers/index.ts";
 import { History } from "../src/history/store.ts";
@@ -175,8 +185,10 @@ check(
     assert.equal((await post({ model: "codex", messages: [] })).status, 400);
     await post({ model: "claude", input: "hidden", store: false });
     await post(chat("hidden"), { "x-promptport-history": "metrics" });
-    await post(chat("token " + secret), { "x-promptport-project": secret });
-    assert.equal(view.list().length, 3);
+    const rejected = await post(chat("token " + secret));
+    assert.equal(rejected.status, 400);
+    assert.ok(!rejected.text.includes(secret));
+    assert.equal(view.list().length, 2);
     for (const e of view.list()) {
       const detail = view.get(e.id)!;
       assert.equal(detail.messages, null);
@@ -244,6 +256,23 @@ check(
 );
 
 check(
+  "a thread with no project stays separate from projects using the same conversation label",
+  async ({ post, view }) => {
+    const conversation = tags["x-promptport-conversation"];
+    await post(chat("no project"), { "x-promptport-conversation": conversation });
+    await post(chat("another project"), tags);
+    const untagged = { conversation, project: null };
+    assert.deepEqual(
+      view.list(untagged).map((entry) => entry.preview),
+      ["no project"],
+    );
+    assert.equal(view.stats(untagged).totals.requests, 1);
+    assert.equal(view.list({ conversation }).length, 2);
+  },
+  "full",
+);
+
+check(
   "failed streams retain no partial reply or diagnostic, and distinguish cancelled and truncated attempts",
   async ({ post, view }) => {
     const failed = await post({ ...chat("fail"), stream: true });
@@ -298,7 +327,6 @@ check(
   "insecure database permissions cannot break a successful HTTP reply",
   async ({ post, dir }) => {
     const file = join(dir, "history.sqlite");
-    const { chmodSync } = await import("node:fs");
     writeFileSync(file, "");
     chmodSync(file, 0o644);
     const logs: unknown[] = [];
@@ -339,42 +367,50 @@ check(
 
 check(
   "explicit live replay uses local authenticated chat and Responses routes with stream or JSON flags",
-  async ({ post, run, view, port }) => {
-    for (const stream of [false, true]) {
-      for (const route of ["chat", "responses"]) {
-        const body =
-          route === "chat"
-            ? {
-                ...chat("hello"),
-                stream,
-                ...(stream
-                  ? { stream_options: { include_usage: true } }
-                  : { response_format: { type: "json_object" } }),
-              }
-            : { model: "codex", instructions: "be brief", input: "hello", stream };
-        await post(body, tags);
-        const orig = view.get(view.list()[0]!.id)!;
-        const res = await run("replay", String(orig.id), "--live", "--model", "claude");
-        assert.equal(res.trim(), orig.reply);
-        const replay = view.get(orig.id + 1)!;
-        assert.equal(replay.replayOf, orig.id);
-        assert.equal(replay.model, "claude");
-        for (const key of [
-          "route",
-          "stream",
-          "json",
-          "includeUsage",
-          "messages",
-          "project",
-          "conversation",
-        ] as const)
-          assert.deepEqual(replay[key], orig[key]);
+  async ({ post, run, view, port, dir }) => {
+    const close = await control(port, () => {}, dir);
+    try {
+      for (const stream of [false, true]) {
+        for (const route of ["chat", "responses"]) {
+          const body =
+            route === "chat"
+              ? {
+                  ...chat("hello"),
+                  stream,
+                  ...(stream
+                    ? { stream_options: { include_usage: true } }
+                    : { response_format: { type: "json_object" } }),
+                }
+              : { model: "codex", instructions: "be brief", input: "hello", stream };
+          await post(body, tags);
+          const orig = view.get(view.list()[0]!.id)!;
+          const res = await run("replay", String(orig.id), "--live", "--model", "claude");
+          assert.equal(res.trim(), orig.reply);
+          const replay = view.get(orig.id + 1)!;
+          assert.equal(replay.replayOf, orig.id);
+          assert.equal(replay.model, "claude");
+          for (const key of [
+            "route",
+            "stream",
+            "json",
+            "includeUsage",
+            "messages",
+            "project",
+            "conversation",
+          ] as const)
+            assert.deepEqual(replay[key], orig[key]);
+        }
       }
+      await assert.rejects(
+        live({ ...view.get(1)!, provider: "other" }, { ...config, port }),
+        /Provider changed/,
+      );
+    } finally {
+      close();
     }
-    await assert.rejects(
-      live({ ...view.get(1)!, provider: "other" }, { ...config, port }, secret),
-      /Provider changed/,
-    );
+    const count = view.list().length;
+    await assert.rejects(run("replay", "1", "--live"), /No bridge responded/);
+    assert.equal(view.list().length, count);
   },
   "full",
 );
@@ -437,4 +473,54 @@ check(
     assert.equal(view.mode(), "off");
     assert.equal(existsSync(view.file), false);
   },
+);
+
+check(
+  "history stops saving if an open database becomes readable by other users",
+  async ({ post, dir, view }) => {
+    await post(chat("first request"));
+    assert.equal(view.list().length, 1);
+    const file = join(dir, "history.sqlite");
+    chmodSync(file, 0o644);
+    try {
+      assert.throws(() => view.list(), /private/);
+      const response = await post(chat("should not be saved"));
+      assert.equal(response.status, 200);
+    } finally {
+      chmodSync(file, 0o600);
+    }
+    assert.equal(view.list().length, 1);
+    assert.equal(view.list({ search: "should not be saved" }).length, 0);
+  },
+  "full",
+);
+
+test("SQLite sidecars and history mode must be private, regular files", () =>
+  isolated(async (dir) => {
+    const history = new History(dir, { ...config.history, mode: "full" });
+    const other = join(dir, "other");
+    writeFileSync(other, "off", { mode: 0o600 });
+    const preference = join(dir, "history.mode");
+    symlinkSync(other, preference);
+    assert.throws(() => history.mode(), /private/);
+    assert.throws(() => history.setMode("full"), /private/);
+    assert.equal(readFileSync(other, "utf8"), "off");
+    writeFileSync(history.file, "", { mode: 0o600 });
+    symlinkSync(other, history.file + "-wal");
+    assert.throws(() => history.stats(), /private/);
+    assert.equal(readFileSync(other, "utf8"), "off");
+    history.close();
+  }));
+
+check(
+  "a replay fails closed when the running bridge has a different provider mapping",
+  async ({ post, view }) => {
+    const response = await post(chat("private replay"), {
+      "x-promptport-expected-provider": "claude",
+    });
+    assert.equal(response.status, 409);
+    assert.equal(JSON.parse(response.text).error.code, "provider_changed");
+    assert.equal(view.list().length, 0);
+  },
+  "full",
 );

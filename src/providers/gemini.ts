@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { authError, malformed, providerError, toolError } from "../core/errors.ts";
 import type { Provider, Usage } from "../core/types.ts";
-import { record, usage } from "./events.ts";
+import { record, unsent, usage } from "./events.ts";
 
 const rules = fileURLToPath(new URL("./deny-tools.toml", import.meta.url));
 
@@ -70,8 +70,7 @@ export const gemini: Provider = {
           throw providerError("gemini", JSON.stringify(e));
         if (e.type === "message" && e.role === "assistant") {
           if (typeof e.content !== "string") malformed();
-          if (e.delta === false && sent && !e.content.startsWith(sent)) malformed();
-          const delta = e.delta === false ? e.content.slice(sent.length) : e.content;
+          const delta = e.delta === false ? unsent(e.content, sent) : e.content;
           sent += delta;
           return delta;
         }

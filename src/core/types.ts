@@ -3,8 +3,14 @@ export interface Message {
   content: string;
 }
 
+export type Route = "chat" | "responses";
+
+// The API resolves aliases before dispatch. Only the configured target can
+// determine which CLI to run or which model to pass as a command argument.
 export interface Generation {
   model: string;
+  target: Target;
+  noStore: boolean;
   messages: Message[];
   stream: boolean;
   includeUsage: boolean;

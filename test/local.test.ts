@@ -3,10 +3,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, link, symlink, unlink, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { checkDirectory, ensurePrivateFile, readPrivateText } from "../src/core/private-files.ts";
 import { settings } from "../src/core/config.ts";
-import { isolated } from "../src/core/generate.ts";
+import { isolated } from "../src/core/isolated.ts";
 import { providers } from "../src/providers/index.ts";
 
 const exec = promisify(execFile);
@@ -67,3 +68,27 @@ test("local token is private, persistent, and overridable", async () => {
     await assert.rejects(check({ BRIDGE_TOKEN: "bad" }));
   });
 });
+
+test("only private single-owner files may hold the local credential", () =>
+  isolated(async (dir) => {
+    const file = join(dir, "bridge.key");
+    const alias = join(dir, "other.key");
+    const value = "synthetic-test-value";
+    ensurePrivateFile(file, value);
+    assert.equal(readPrivateText(file, 128), value);
+    assert.throws(() => readPrivateText(file, 2), /too large/);
+
+    await chmod(file, 0o644);
+    assert.throws(() => readPrivateText(file, 128), /private/);
+    await chmod(file, 0o600);
+    await link(file, alias);
+    assert.throws(() => readPrivateText(file, 128), /private/);
+    await unlink(alias);
+    await symlink(file, alias);
+    assert.throws(() => readPrivateText(alias, 128), /private/);
+    assert.throws(() => ensurePrivateFile(alias, "replacement"), /private/);
+    assert.equal(await readFile(file, "utf8"), value);
+
+    await chmod(dir, 0o755);
+    assert.throws(() => checkDirectory(dir), /private/);
+  }));
