@@ -42,11 +42,7 @@ export function malformed(): never {
 }
 
 export function toolError(): never {
-  throw new BridgeError(
-    502,
-    "unexpected_tool",
-    "The client requested an agent tool. This bridge only accepts text generation.",
-  );
+  throw new BridgeError(502, "unexpected_tool", "The CLI attempted to use a disabled agent tool.");
 }
 
 export function authError(provider: string): BridgeError {
@@ -55,7 +51,7 @@ export function authError(provider: string): BridgeError {
     "provider_auth_required",
     "Check the " +
       provider +
-      " CLI sign-in and account type in a terminal. Run npm run doctor for details.",
+      " CLI sign-in and account type in a terminal. Run the doctor command for details.",
   );
 }
 

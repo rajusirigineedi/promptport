@@ -7,14 +7,17 @@ Use [bridge.json](../bridge.json) for another model supported by an existing CLI
 ```text
 Python or Node backend
   → api/server.ts            Routing, timeouts and disconnects
-  → api/http.ts              Local access, header checks and bounded body reads
+  → api/http.ts              Local or shared access, header checks and bounded body reads
   → api/request.ts           Incoming API contract and model alias lookup
+  → api/functions.ts         Optional function proposal and tool result translation
   → core/generate.ts         Queue, fresh directory, transcript, result validation
   → providers/<name>.ts      Login check, argument list, event decoding
   → core/process.ts          Child process, stdout framing and cancellation
   → api/output.ts            Chat or Responses envelope and SSE events
   → history/record.ts        Optional metrics or transcript, one SQLite entry per attempt
 ```
+
+The installed CLI and the source commands use the same server. `share/command.ts` adds a short-lived session, a restricted configuration and a tunnel. App-defined functions use text generation with a validated JSON reply. Providers must continue to disable their own agent tools.
 
 The adapter interface is [Provider](../src/core/types.ts). Implementations are trusted local code. The HTTP layer never loads a module or command supplied by the caller.
 
@@ -49,16 +52,16 @@ The HTTP tests include a synchronization check for each CLI and both endpoints. 
 
 ## Trust boundaries
 
-- Use a trusted, private machine. The HTTP token controls access to generation. Treat every program that can read that token as capable of spending your plan allowance. The background control socket stays inside `.local`.
+- Use a trusted, private machine. The HTTP token controls access to generation. Treat every program that can read that token as capable of spending your plan allowance. The background control socket stays inside the private state directory.
 - Executables inherit a short list of system environment variables, including HOME and absolute PATH entries. They need access to their normal sign-in stores. The bridge does not copy login credentials or load application secret files. Gemini checks the selected login method in its settings. Official clients may independently use their own local files, managed policies and remote services.
 - Each run starts in an empty temporary directory and uses a separate process group. A timeout, client disconnect or shutdown cancels queued work and signals active groups. An unresponsive process receives SIGKILL after a short grace period. Local cancellation cannot recall a prompt that has already left the machine.
 - The adapters request restrictive settings. Codex disables shell, web search and several agent features. Claude requests empty tools and strict MCP handling. Gemini installs a per-request settings file and passes [deny rules](../src/providers/deny-tools.toml). Unknown flags can require a CLI upgrade. Managed settings can take precedence. Rejecting a tool event is a secondary check and cannot undo a tool that has already run.
 - A working directory and CLI flags do not provide full OS isolation. Use a separate restricted OS account or VM for untrusted material. Keep private keys and sensitive data out of prompts. History is disabled by default. Full mode stores plaintext prompts and replies in the project’s private SQLite database. Each provider controls its own retention and billing.
-- Limit exposure by keeping this process on loopback. Never forward the port or share a subscription login. A program using the same OS account is inside the trust boundary.
+- Keep the local port private. Use only the [temporary share listener](reference.md#hosted-apps) for your own hosted development backend. Keep subscription logins private. A program using the same OS account is inside the trust boundary.
 
 ## Verification
 
-Run `npm ci --ignore-scripts` and `npm run check` before opening a pull request. This checks types, formatting and the offline tests. Run `npm run format` to apply the project style.
+Run `npm ci --ignore-scripts` and `npm run check` before opening a pull request. This checks types, formatting and offline tests, builds a tarball and exercises the installed command in a disposable npm prefix. `npm pack` compiles the TypeScript and includes the Gemini policy. The package stays marked private until a registry release is explicitly prepared. Run `npm run format` to apply the project style.
 
 `npm test` uses a local fixture executable and ephemeral HTTP listeners. The suite exercises the real subprocess runner, request translator, streaming encoders, queue and cancellation. It requires no CLI logins. Add fixture events for your provider's normal, empty, malformed, tool, quota, cancellation and unsuccessful-exit cases. Test with a non-ASCII string that spans two output chunks.
 

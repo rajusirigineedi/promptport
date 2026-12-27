@@ -5,11 +5,19 @@ import { BridgeError, safeError, bad } from "../core/errors.ts";
 import type { Generate, Settings } from "../core/types.ts";
 import { startRecord } from "../history/record.ts";
 import type { History } from "../history/store.ts";
+import type { Session } from "../share/session.ts";
 import { authorize, readBody } from "./http.ts";
 import { decode, lookup } from "./request.ts";
 import { sendJSON, output } from "./output.ts";
 
-export function service(config: Settings, token: string, generate: Generate, history?: History) {
+type Access = { history?: History; session?: never } | { session: Session; history?: never };
+
+export function service(
+  config: Settings,
+  token: string,
+  generate: Generate,
+  { history, session }: Access = {},
+) {
   const key = Buffer.from("Bearer " + token);
   const started = Math.floor(Date.now() / 1000);
   const pending = new Set<AbortController>();
@@ -38,15 +46,13 @@ export function service(config: Settings, token: string, generate: Generate, his
     res.on("close", disconnected);
     res.on("error", disconnected);
     try {
-      authorize(req, key);
+      authorize(req, key, session);
       const path = req.url?.split("?")[0] ?? "";
-      const get = path === "/health" || path === "/v1/models" || path.startsWith("/v1/models/");
-      if (!get && path !== "/v1/chat/completions" && path !== "/v1/responses")
-        throw new BridgeError(
-          404,
-          "not_found",
-          "Unknown endpoint. This service supports text generation only.",
-        );
+      const get =
+        path === "/v1/models" ||
+        (!session && (path === "/health" || path.startsWith("/v1/models/")));
+      if (!get && path !== "/v1/chat/completions" && (session || path !== "/v1/responses"))
+        throw new BridgeError(404, "not_found", "Unknown endpoint.");
       if (req.method !== (get ? "GET" : "POST")) {
         res.setHeader("allow", get ? "GET" : "POST");
         throw new BridgeError(405, "method_not_allowed", "Incorrect HTTP method.");
@@ -65,12 +71,9 @@ export function service(config: Settings, token: string, generate: Generate, his
         return sendJSON(res, 200, model(name));
       }
       const route = path === "/v1/responses" ? "responses" : "chat";
-      const request = decode(await readBody(req, config.maxRequestBytes), route, config);
+      const request = decode(await readBody(req, config.maxRequestBytes), route, config, !!session);
       if (request.messages.some((m) => m.content.includes(token)))
-        bad(
-          route === "chat" ? "messages" : "input",
-          "Remove the local bridge token from the prompt.",
-        );
+        bad(route === "chat" ? "messages" : "input", "Remove the API credential from the prompt.");
 
       const expected = req.headers["x-promptport-expected-provider"];
       if (expected !== undefined && expected !== request.target.provider)
@@ -80,6 +83,7 @@ export function service(config: Settings, token: string, generate: Generate, his
           "The active model points to a different provider.",
         );
 
+      session?.reserve();
       if (history)
         log = startRecord({
           history,
@@ -97,17 +101,11 @@ export function service(config: Settings, token: string, generate: Generate, his
           ctrl.abort(new BridgeError(504, "provider_timeout", "Queue or CLI deadline exceeded.")),
         config.timeoutMs,
       );
-      sink = output(route, request, res, signal);
-      const send = sink.delta;
+      sink = output(route, request, res, signal, log?.sent);
       const result = await generate(
-        request,
+        request.functions ? { ...request, stream: false } : request,
         signal,
-        log
-          ? async (text) => {
-              await send(text);
-              if (text) log?.sent();
-            }
-          : send,
+        sink.delta,
         log?.onStart,
       );
       await sink.finish(result);
@@ -146,7 +144,7 @@ export function service(config: Settings, token: string, generate: Generate, his
   );
   // Enforce the byte cap above without silently discarding later headers.
   server.maxHeadersCount = 0;
-  server.maxConnections = 64;
+  server.maxConnections = session ? 12 : 64;
   server.maxRequestsPerSocket = 500;
   return {
     listen(): Promise<number> {

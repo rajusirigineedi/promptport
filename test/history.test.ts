@@ -27,7 +27,7 @@ import { clean, View } from "../src/history/view.ts";
 import { live, replayBody } from "../src/history/replay.ts";
 
 const fixture = fileURLToPath(new URL("./fixtures/bridge.json", import.meta.url));
-const cli = fileURLToPath(new URL("../src/history/cli.ts", import.meta.url));
+const cli = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const secret = "only-for-history-tests";
 const usage = { input: 52, output: 15, cached: 9, reasoning: 8 };
 const chat = (content: string) => ({ model: "codex", messages: [{ role: "user", content }] });
@@ -48,6 +48,7 @@ const generate: Generate = async (req, _signal, onText, start) => {
 
 process.env.BRIDGE_CONFIG = fixture;
 delete process.env.BRIDGE_PORT;
+delete process.env.PROMPTPORT_HOME;
 const config = settings(providers);
 const call = promisify(execFile);
 
@@ -62,7 +63,9 @@ async function setup(
   const options = { mode, retentionDays: 30, maxEntries };
   const recorder = new History(dir, options);
   const view = new History(dir, options);
-  const app = service({ ...config, port: 0, history: options }, secret, fake, recorder);
+  const app = service({ ...config, port: 0, history: options }, secret, fake, {
+    history: recorder,
+  });
   const port = await app.listen();
   async function post(data: object, extra: Record<string, string> = {}) {
     const path = "input" in data ? "/responses" : "/chat/completions";
@@ -81,7 +84,13 @@ async function setup(
     (
       await call(
         process.execPath,
-        ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", cli, ...args],
+        [
+          "--experimental-strip-types",
+          "--disable-warning=ExperimentalWarning",
+          cli,
+          "history",
+          ...args,
+        ],
         {
           cwd: root,
           env: {

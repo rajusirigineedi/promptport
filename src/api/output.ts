@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { once } from "node:events";
-import type { Generation, Result, Route, Usage } from "../core/types.ts";
+import type { Result, Route, Usage } from "../core/types.ts";
+import { interpret } from "./functions.ts";
+import type { Request } from "./request.ts";
 import type { BridgeError } from "../core/errors.ts";
 
 export function sendJSON(res: ServerResponse, status: number, data: unknown) {
@@ -34,7 +36,13 @@ const seconds = () => Math.floor(Date.now() / 1000);
 const uid = () => randomUUID().replaceAll("-", "");
 
 // Delay SSE headers until the first delta so startup/auth errors retain HTTP status.
-export function output(route: Route, r: Generation, res: ServerResponse, signal: AbortSignal) {
+export function output(
+  route: Route,
+  r: Request,
+  res: ServerResponse,
+  signal: AbortSignal,
+  onSent?: () => void,
+) {
   const id = (route === "chat" ? "chatcmpl-" : "resp_") + uid();
   const created = seconds();
   const itemId = "msg_" + uid();
@@ -113,13 +121,16 @@ export function output(route: Route, r: Generation, res: ServerResponse, signal:
 
   return {
     async delta(text: string) {
-      if (!r.stream) return;
+      if (!r.stream || r.functions) return;
       if (!res.headersSent) await begin();
       if (route === "chat") await data(chunk({ content: text }));
       else await event("response.output_text.delta", { ...ref, delta: text, logprobs: [] });
+      if (text) onSent?.();
     },
     async finish(result: Result) {
       signal.throwIfAborted();
+      const proposal = r.functions ? interpret(r.functions, result) : undefined;
+      const finish = proposal?.tool_calls ? "tool_calls" : result.finish;
       if (!r.stream) {
         const chat = {
           ...base,
@@ -127,8 +138,8 @@ export function output(route: Route, r: Generation, res: ServerResponse, signal:
           choices: [
             {
               index: 0,
-              finish_reason: result.finish,
-              message: { role: "assistant", content: result.text, refusal: null },
+              finish_reason: finish,
+              message: proposal ?? { role: "assistant", content: result.text, refusal: null },
               logprobs: null,
             },
           ],
@@ -139,7 +150,14 @@ export function output(route: Route, r: Generation, res: ServerResponse, signal:
       }
       if (!res.headersSent) await begin();
       if (route === "chat") {
-        await data(chunk({}, result.finish));
+        if (proposal?.tool_calls) {
+          const tool_calls = proposal.tool_calls.map((call, index) => ({ index, ...call }));
+          await data(chunk({ tool_calls }));
+        } else if (proposal) {
+          await data(chunk({ content: proposal.content }));
+        }
+        if (proposal) onSent?.();
+        await data(chunk({}, finish));
         if (r.includeUsage && result.usage)
           await data({
             ...base,

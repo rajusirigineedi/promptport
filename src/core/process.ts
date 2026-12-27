@@ -5,7 +5,7 @@ import { BridgeError, providerError } from "./errors.ts";
 import type { Launch, Provider, SendText, StreamSession } from "./types.ts";
 
 const safePath = (process.env.PATH || "").split(delimiter).filter(isAbsolute).join(delimiter);
-export function executable(provider: Provider) {
+export function executable(provider: Pick<Provider, "id" | "binary">) {
   const override = process.env["BRIDGE_" + provider.id.toUpperCase() + "_BIN"];
   const candidates = override
     ? [override]

@@ -17,6 +17,7 @@ coverage/
 *.tsbuildinfo
 *.log
 *.zip
+*.tgz
 
 # Python examples
 .venv/

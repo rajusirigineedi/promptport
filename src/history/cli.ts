@@ -12,26 +12,26 @@ import { samples } from "./demo.ts";
 
 const help = `PromptPort  /  History
 
-npm run history                    Interactive browser (or list when piped)
-npm run history -- demo            Explore sample requests in isolation
-npm run history -- on              Save plaintext messages, answers and metrics
-npm run history -- metrics         Record usage and timing without text
-npm run history -- off             Stop recording; keep existing history
-npm run history -- default         Use the mode configured in bridge.json
-npm run history -- status          Show mode, limits and database location
-npm run history -- list            List recent requests
-npm run history -- stats           Summarize by provider and model
-npm run history -- show ID         Inspect a request and message transcript
-npm run history -- replay ID       Print the saved answer offline
-npm run history -- replay ID --live [--model ALIAS]
+promptport history                 Interactive browser (or list when piped)
+promptport history demo            Explore sample requests in isolation
+promptport history on              Save plaintext messages, answers and metrics
+promptport history metrics         Record usage and timing without text
+promptport history off             Stop recording and keep existing history
+promptport history default         Use the mode configured in bridge.json
+promptport history status          Show mode, limits and database location
+promptport history list            List recent requests
+promptport history stats           Summarize by provider and model
+promptport history show ID         Inspect a request and message transcript
+promptport history replay ID       Print the saved answer offline
+promptport history replay ID --live [--model ALIAS]
                                    Send the saved input again (uses allowance)
-npm run history -- delete ID --yes Delete one request and transcript
-npm run history -- clear --yes     Delete all saved requests and transcripts
+promptport history delete ID --yes Delete one request and transcript
+promptport history clear --yes     Delete all saved requests and transcripts
 
 Filters   --model ALIAS   --search TEXT   --days N   --project NAME
           --conversation LABEL   --status ok|error|incomplete|cancelled
 Paging    --limit N   --offset N
-Output    npm run -s history -- list --json   (also stats, status and show)
+Output    promptport history list --json   (also stats, status and show)
 `;
 
 function integer(raw: string | undefined, what: string, min = 1, max = Number.MAX_SAFE_INTEGER) {
@@ -41,8 +41,9 @@ function integer(raw: string | undefined, what: string, min = 1, max = Number.MA
   return n;
 }
 
-function parseCommand() {
+function parseCommand(args: string[]) {
   const { values: v, positionals } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       model: { type: "string" },
@@ -62,7 +63,7 @@ function parseCommand() {
   const [cmd, arg, ...extra] = positionals;
   if (v.help || cmd === "help") return;
   if (extra.length || (arg !== undefined && !["show", "replay", "delete"].includes(cmd ?? "")))
-    throw new Error("Unexpected argument. Use npm run history -- help.");
+    throw new Error("Unexpected argument. Use promptport history help.");
   if (v.live && cmd !== "replay") throw new Error("--live applies only to replay.");
   if (v.status !== undefined && !statuses.includes(v.status as Status))
     throw new Error("Unknown status.");
@@ -133,12 +134,12 @@ function printList(history: History, view: View, command: Command) {
     lines.push(
       ...view.table(rows),
       view.rule(),
-      view.dim(`Showing ${range}   ·   npm run history -- show ID`),
+      view.dim(`Showing ${range}   ·   promptport history show ID`),
     );
   } else {
     lines.push(...view.empty(mode, !!totals.requests || Object.values(filter).some(Boolean)));
     if (!totals.requests && mode === "off")
-      lines.push("", "npm run history -- on    ·    npm run history -- metrics");
+      lines.push("", "promptport history on    ·    promptport history metrics");
   }
   console.log(lines.map((line) => " " + view.line(line)).join("\n"));
 }
@@ -186,12 +187,12 @@ async function execute(history: History, config: Settings, command: Command) {
       if (command.interactive) return browse(history, command.filter, cmd === "demo", color);
       return printList(history, view, command);
     default:
-      throw new Error("Unknown command. Use npm run history -- help.");
+      throw new Error("Unknown command. Use promptport history help.");
   }
 }
 
-async function main() {
-  const command = parseCommand();
+export async function historyCommand(args: string[]) {
+  const command = parseCommand(args);
   if (!command) return console.log(help);
   const config = settings(providers);
   const demo = command.cmd === "demo";
@@ -214,9 +215,4 @@ async function main() {
 process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(0);
   throw error;
-});
-
-main().catch((e) => {
-  console.error("PromptPort · " + clean(e instanceof Error ? e.message : "History unavailable."));
-  process.exitCode = 1;
 });

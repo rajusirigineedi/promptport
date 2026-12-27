@@ -1,4 +1,4 @@
-// Management is available only over a socket inside the private project folder.
+// Management is available only over a socket inside the private state directory.
 // A client with a bridge API token has no HTTP endpoint for stopping the server.
 import { fork } from "node:child_process";
 import { createServer, createConnection } from "node:net";
@@ -7,7 +7,7 @@ import { checkDirectory } from "./core/private-files.ts";
 import { once } from "node:events";
 
 // Keep the path relative. Deep project paths can exceed Unix socket path limits.
-function pathFor(port: number, directory = ".local") {
+function pathFor(port: number, directory = process.env.PROMPTPORT_HOME || ".local") {
   checkDirectory(directory);
   return `${directory}/control-${port}.sock`;
 }
@@ -57,18 +57,20 @@ export async function command(port: number, mode: "status" | "stop") {
       socket.destroy();
     }
   } catch {
-    throw new Error(`No bridge responded in this folder on port ${port}.`);
+    throw new Error(`No bridge responded on port ${port}.`);
   }
 }
 
 export async function background() {
-  const child = fork(new URL("./main.ts", import.meta.url), [], {
+  const child = fork(process.argv[1]!, ["start"], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   return new Promise<void>((resolve, reject) => {
     child.once("error", reject);
-    child.once("exit", () => reject(new Error("Startup failed. Run npm start to see details.")));
+    child.once("exit", () =>
+      reject(new Error("Startup failed. Run the start command in the foreground to see details.")),
+    );
     child.once("message", (message) => {
       child.disconnect();
       child.unref();

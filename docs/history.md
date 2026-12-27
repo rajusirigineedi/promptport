@@ -1,15 +1,15 @@
 # PromptPort history
 
-Open a terminal in the folder containing `package.json`. Try the sample conversations first.
+With the installed CLI, try the sample conversations first. From a source checkout, replace `promptport history` with `npm run history --` in the following examples.
 
 ```sh
-npm run history -- demo
+promptport history demo
 ```
 
 The demo runs in a disposable folder and uses no provider allowance. To start recording new conversations, open the real viewer.
 
 ```sh
-npm run history
+promptport history
 ```
 
 Press **c** and then **f** for full conversations or **m** for metrics only. Send a request from your app or Postman. The list updates when the request finishes. History starts **off** and does not import earlier chats or CLI sessions.
@@ -36,13 +36,15 @@ The viewer works offline. It reads SQLite directly. There is no history endpoint
 
 | Command | New requests |
 | --- | --- |
-| `npm run history -- off` | No recording. This is the initial setting |
-| `npm run history -- metrics` | Model, time, outcome, usage, request IDs and optional project and conversation labels |
-| `npm run history -- on` | Everything in metrics plus normalized messages, prompt preview and final reply in plaintext |
-| `npm run history -- default` | Remove the local override and follow `bridge.json` |
-| `npm run history -- status` | Show the effective mode, database path, request count and retention limits |
+| `promptport history off` | No recording. This is the initial setting |
+| `promptport history metrics` | Model, time, outcome, usage, request IDs and optional project and conversation labels |
+| `promptport history on` | Everything in metrics plus normalized messages, prompt preview and final reply in plaintext |
+| `promptport history default` | Remove the local override and follow `bridge.json` |
+| `promptport history status` | Show the effective mode, database path, request count and retention limits |
 
-The CLI saves the mode in `.local/history.mode`. It takes effect immediately for the running bridge in the same folder. The more restrictive setting at request start or completion applies. Full history can contain system instructions, previous turns, source passages and private data. Use non-sensitive labels even in metrics mode. Keep secrets out of requests.
+A share never writes local history. Local function calls and their results save at most metrics, even in full mode.
+
+The installed CLI saves the mode in `~/.promptport/history.mode`. Source commands use `.local/` for all history files. The change takes effect immediately for the server using that directory. The more restrictive setting at request start or completion applies. Full history can contain system instructions, previous turns, source passages and private data. Use non-sensitive labels even in metrics mode. Keep secrets out of requests.
 
 Set optional headers on each request from your application. Use one conversation label for all turns of a chat. Each entry shows the messages your app sent for that request. Keep passing prior turns in the API request when you need context.
 
@@ -55,10 +57,10 @@ Set optional headers on each request from your application. Use one conversation
 
 Labels accept 1–80 ASCII letters, digits, underscores, dots, colons and hyphens. Start with a letter, digit or underscore. Invalid labels are ignored. Clients cannot raise the bridge's recording level. **An explicit `"store": false` caps capture at metrics**, including in the Python examples and the Postman Responses example. Omit the field if you want text saved in full mode. `store: true` is unsupported.
 
-For example, set full mode and run this from the project folder with PromptPort running. This sends one live request using your plan.
+For example, set full mode and run this with the installed PromptPort server running. This sends one live request using your plan.
 
 ```sh
-printf 'Authorization: Bearer %s\n' "${BRIDGE_TOKEN:-$(cat .local/bridge.key)}" | \
+printf 'Authorization: Bearer %s\n' "${BRIDGE_TOKEN:-$(promptport token)}" | \
   curl -N --noproxy '*' http://127.0.0.1:8787/v1/chat/completions \
   -H @- \
   -H "Content-Type: application/json" \
@@ -72,24 +74,24 @@ printf 'Authorization: Bearer %s\n' "${BRIDGE_TOKEN:-$(cat .local/bridge.key)}" 
 Use the numeric ID from the list in place of `12`. Combine filters on `list`, `stats`, or the interactive browser.
 
 ```sh
-npm run history -- list --limit 25 --offset 0
-npm run history -- list --project library-bot --conversation hours-17
-npm run history -- list --search "opening hours" --model claude
-npm run history -- list --status error --days 7
-npm run history -- stats --days 7
-npm run history -- show 12
-npm run history -- replay 12
-npm run -s history -- stats --json
-npm run -s history -- show 12 --json
+promptport history list --limit 25 --offset 0
+promptport history list --project library-bot --conversation hours-17
+promptport history list --search "opening hours" --model claude
+promptport history list --status error --days 7
+promptport history stats --days 7
+promptport history show 12
+promptport history replay 12
+promptport history stats --json
+promptport history show 12 --json
 ```
 
 `replay 12` prints the stored reply offline. Use `show` for the full exchange. JSON output includes raw saved content, so protect any exported files. Terminal display removes control sequences. List output includes a short preview when available.
 
-**Only `--live` resends a saved prompt.** It consumes provider allowance and can create a new entry linked to the original. The CLI checks for the running bridge through this project’s private control socket. It uses the current local token and verifies the selected provider against the running configuration. Run the command from the folder where you started PromptPort. It reconstructs the original route, messages, streaming setting and JSON mode. The CLI's default upstream model may have changed. Selecting another alias sends the saved content, including any retrieved passages, to that provider.
+**Only `--live` resends a saved prompt.** It consumes provider allowance and can create a new entry linked to the original. The CLI checks for the running bridge through its private control socket. It uses the current local token and verifies the selected provider against the running configuration. Use the same state directory as the server. It reconstructs the original route, messages, streaming setting and JSON mode. The CLI's default upstream model may have changed. Selecting another alias sends the saved content, including any retrieved passages, to that provider.
 
 ```sh
-npm run history -- replay 12 --live
-npm run history -- replay 12 --live --model codex
+promptport history replay 12 --live
+promptport history replay 12 --live --model codex
 ```
 
 ### Read the numbers
@@ -107,11 +109,11 @@ The default configuration in [bridge.json](../bridge.json) keeps up to 2,000 req
 { "mode": "off", "retentionDays": 30, "maxEntries": 2000 }
 ```
 
-Rows are pruned when the database opens or an entry is written. There is no scheduled cleanup while the application is closed. The database is created on first write at `.local/history.sqlite` with owner-only permissions. SQLite can create adjacent WAL and shared memory files. This folder is ignored by Git. It is **not encrypted**. Keep it out of shared folders and check your backup settings.
+Rows are pruned when the database opens or an entry is written. There is no scheduled cleanup while the application is closed. The database is created on first write at `~/.promptport/history.sqlite` with owner-only permissions. SQLite can create adjacent WAL and shared memory files. History is stored in **plaintext**. Keep it out of shared folders and check your backup settings.
 
 ```sh
-npm run history -- delete 12 --yes
-npm run history -- clear --yes
+promptport history delete 12 --yes
+promptport history clear --yes
 ```
 
 Deletion removes matching local records and transcripts. It cannot remove copies in backups, exports, other request transcripts, or provider systems. Turn recording off first to prevent new saves while clearing history.

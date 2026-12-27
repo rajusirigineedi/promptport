@@ -78,8 +78,9 @@ else if (query === "partial-error") {
     type: "item.completed",
     item: { type: "agent_message", phase: "commentary", text: "ignore" },
   });
-  const answer =
-    query === "json"
+  const answer = query.startsWith('{"functions":')
+    ? JSON.stringify({ call: { name: "echo", arguments: { word: "orange" } } })
+    : query === "json"
       ? '{"ok":true}'
       : query === "inspect"
         ? JSON.stringify(transcript)

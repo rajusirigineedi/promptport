@@ -22,7 +22,7 @@ export function checkDirectory(path: string) {
 }
 
 export function privateDirectory() {
-  const dir = resolve(".local");
+  const dir = resolve(process.env.PROMPTPORT_HOME || ".local");
   mkdirSync(dir, { mode: 0o700, recursive: true });
   checkDirectory(dir);
   return dir;

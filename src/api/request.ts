@@ -1,67 +1,19 @@
 import { BridgeError, bad } from "../core/errors.ts";
 import type { Generation, Message, Route, Settings } from "../core/types.ts";
+import { isObject, messageList, object, only, text, textMessage } from "./fields.ts";
+import { plan, type FunctionPlan } from "./functions.ts";
 
-type Obj = Record<string, unknown>;
-function object(value: unknown, at: string): Obj {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    bad(at, "Expected a JSON object.");
-  return value as Obj;
-}
-
-function only(obj: Obj, fields: string[], path = "") {
-  for (const key of Object.keys(obj)) {
-    if (obj[key] != null && !fields.includes(key)) {
-      const safe = /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(key) ? key : "field";
-      throw new BridgeError(
-        400,
-        "unsupported_parameter",
-        "PromptPort does not support " + path + safe + ".",
-        path + safe,
-      );
-    }
-  }
-}
-
-function text(value: unknown, at: string) {
-  if (typeof value !== "string" || !value.trim()) bad(at, "Expected nonempty text.");
-  return value;
-}
-
-function content(value: unknown, at: string, route: Route) {
-  if (!Array.isArray(value)) return text(value, at);
-  if (value.length > 256) bad(at, "At most 256 content parts are supported.");
-  const merged = value
-    .map((part, i) => {
-      const path = at + "[" + i + "]";
-      const p = object(part, path);
-      if (
-        p.type !== "text" &&
-        !(route === "responses" && (p.type === "input_text" || p.type === "output_text"))
-      )
-        bad(path + ".type", "Only text content is supported.");
-      only(p, ["type", "text"], path + ".");
-      if (typeof p.text !== "string") bad(path + ".text", "Expected text.");
-      return p.text;
-    })
-    .join("");
-  return text(merged, at);
+export interface Request extends Generation {
+  functions?: FunctionPlan;
 }
 
 function parseMessages(value: unknown, route: Route): Message[] {
   if (route === "responses" && typeof value === "string")
     return [{ role: "user", content: text(value, "input") }];
   const name = route === "chat" ? "messages" : "input";
-  if (!Array.isArray(value) || !value.length || value.length > 512)
-    bad(name, "Provide 1 to 512 text messages.");
-  return value.map((v, i) => {
+  return messageList(value, name).map((v, i) => {
     const path = name + "[" + i + "]";
-    const m = object(v, path);
-    only(m, route === "chat" ? ["role", "content"] : ["role", "content", "type"], path + ".");
-    if (m.type != null && m.type !== "message") bad(path + ".type", "Only messages are supported.");
-    const { role } = m;
-    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "developer")
-      bad(path + ".role", "Use user, assistant, system or developer roles.");
-    return { role, content: content(m.content, path + ".content", route) };
+    return textMessage(object(v, path), path, route);
   });
 }
 
@@ -77,27 +29,45 @@ export function lookup(settings: Settings, id: string) {
   return target;
 }
 
-export function decode(value: unknown, route: Route, settings: Settings): Generation {
+export function decode(value: unknown, route: Route, settings: Settings, shared = false): Request {
   const r = object(value, "body");
   const common = ["model", "stream", "store", "tools", "tool_choice", "parallel_tool_calls"];
   const specific =
     route === "chat"
       ? ["messages", "n", "stream_options", "response_format"]
       : ["input", "instructions", "text", "background"];
+  if (r.tools != null && !Array.isArray(r.tools)) bad("tools", "Expected an array of functions.");
+  const hasFunctions =
+    route === "chat" &&
+    ((Array.isArray(r.tools) && r.tools.length > 0) ||
+      (Array.isArray(r.messages) &&
+        r.messages.some((m) => isObject(m) && (m.role === "tool" || m.tool_calls != null))));
+  // Some chat clients always attach sampling hints. The CLI controls sampling.
+  if (hasFunctions || (shared && route === "chat")) {
+    for (const name of ["temperature", "top_p", "max_tokens", "max_completion_tokens"]) {
+      if (r[name] != null && !Number.isFinite(r[name])) bad(name, "Expected a number.");
+      specific.push(name);
+    }
+  }
   only(r, [...common, ...specific]);
   const model = text(r.model, "model");
   const target = lookup(settings, model);
-  for (const key of ["store", "background", "parallel_tool_calls"]) {
-    if (r[key] != null && r[key] !== false)
-      bad(key, "This bridge is stateless and only supports text.");
+  for (const key of ["store", "background"]) {
+    if (r[key] != null && r[key] !== false) bad(key, "Only false is supported.");
   }
-  if (r.tools != null && (!Array.isArray(r.tools) || r.tools.length))
-    bad("tools", "Tool calling is unavailable.");
-  if (r.tool_choice != null && r.tool_choice !== "none")
-    bad("tool_choice", "Tool calling is unavailable.");
+  if (r.parallel_tool_calls != null && typeof r.parallel_tool_calls !== "boolean")
+    bad("parallel_tool_calls", "Expected a boolean.");
+  if (!hasFunctions) {
+    if (Array.isArray(r.tools) && r.tools.length)
+      bad("tools", "Use Chat Completions for functions.");
+    if (r.parallel_tool_calls || (r.tool_choice != null && r.tool_choice !== "none"))
+      bad("tool_choice", "Include function definitions on Chat Completions.");
+  }
   if (r.n != null && r.n !== 1) bad("n", "Only one completion is supported.");
   if (r.stream != null && typeof r.stream !== "boolean") bad("stream", "Expected a boolean.");
-  const messages = parseMessages(route === "chat" ? r.messages : r.input, route);
+  const functions = hasFunctions ? plan(r) : undefined;
+  const messages =
+    functions?.messages ?? parseMessages(route === "chat" ? r.messages : r.input, route);
   if (r.instructions != null)
     messages.unshift({ role: "developer", content: text(r.instructions, "instructions") });
   let includeUsage = false;
@@ -123,13 +93,15 @@ export function decode(value: unknown, route: Route, settings: Settings): Genera
       bad(key, "Only text and json_object are supported.");
     json = f.type === "json_object";
   }
+  if (functions && json) bad("response_format", "Use text format with functions.");
   return {
+    functions,
     model,
     target,
-    noStore: r.store === false,
+    noStore: !!functions || r.store === false,
     stream: r.stream === true,
     includeUsage,
-    json,
+    json: !!functions || json,
     messages,
   };
 }

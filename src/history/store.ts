@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -172,6 +172,8 @@ export class History {
     this.close();
     if (!disk && write) ensurePrivateFile(this.file, "");
     const persistent = disk || write;
+    // Load SQLite only on the first read or write. Recording defaults to off.
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     const db = new DatabaseSync(persistent ? this.file : ":memory:");
     try {
       db.exec(

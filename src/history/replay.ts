@@ -73,7 +73,7 @@ export async function live(row: Detail, config: Settings, alias?: string) {
     body,
     config.timeoutMs + 10000,
   ).catch(() => {
-    throw new Error("PromptPort did not respond. Check npm run status before retrying.");
+    throw new Error("PromptPort did not respond. Check the status command before retrying.");
   });
   try {
     if (response.statusCode !== 200) {
