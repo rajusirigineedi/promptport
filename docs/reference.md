@@ -29,7 +29,40 @@ npm stop
 
 Use `npm start` for the foreground server, `npm run share -- --model claude` for sharing, or `npm run -s cli -- <command>` for any other command. For example, `npm run -s cli -- token | pbcopy` copies the local token on macOS.
 
-The source commands read the repo’s `bridge.json` and use its private `.local/` directory. The installed CLI works from any folder, keeps state in `~/.promptport/` and loads `~/.promptport/bridge.json` if present. Otherwise it uses the bundled [defaults](../bridge.json). Use one installation for start, token, history and stop. Stop the old server before switching on the same port. To reuse a checkout’s existing key and history, set `PROMPTPORT_HOME` to the absolute path of its `.local` folder and `BRIDGE_CONFIG` to its `bridge.json` path.
+### Switch from source to the installed CLI
+
+The command you use to start the server determines where it keeps its key and history. Changing directories alone won’t switch the installed CLI to a checkout’s key.
+
+| Started with | Default key | Read the key |
+| --- | --- | --- |
+| `promptport start` or `promptport up` | `~/.promptport/bridge.key` | `promptport token` from any directory |
+| `npm start` or `npm run up` | `.local/bridge.key` in the checkout | `npm run -s cli -- token` from the repo root |
+
+**To keep your existing key and history**, run these commands from the repo root in the terminal where you’ll use the installed CLI.
+
+```sh
+export PROMPTPORT_HOME="$PWD/.local"
+export BRIDGE_CONFIG="$PWD/bridge.json"
+promptport status
+promptport token
+```
+
+These settings apply to the current shell. If the source server is already running, you can use it immediately. Otherwise, run `promptport up` before reading the token. Use the same settings in any other terminal where you manage this server.
+
+**To start fresh with the installed defaults**, use a terminal without those overrides. Stop the source server with `npm stop` from the repo root before reusing port 8787. Run `promptport up`, then use `promptport token` to update your app’s API key. The checkout’s history stays in `.local/`.
+
+The installed CLI reads `~/.promptport/bridge.json` if present and otherwise uses the [bundled defaults](../bridge.json). If you supplied `BRIDGE_TOKEN` at startup, that value takes precedence over the key file.
+
+### Build the npm package locally
+
+To test a checkout as an installed CLI, run these commands from the repo root.
+
+```sh
+npm ci --ignore-scripts
+npm pack
+```
+
+Install the tarball using the filename printed by `npm pack`, for example `npm install -g ./promptport-1.0.0.tgz`. This replaces any existing global installation of PromptPort.
 
 ## Hosted apps
 
@@ -253,6 +286,7 @@ Look at `error.code` and `error.param` first. If you enabled history, you can se
 
 | Symptom | What to check |
 | --- | --- |
+| `Missing local token` | Start the installed server once with `promptport start`. If you already have a server running from the repository, [check which key it uses](#switch-from-source-to-the-installed-cli). |
 | Connection refused | Run `promptport status`. Use `promptport start` to see startup errors if the bridge is stopped. |
 | 400 or 415 | Remove unsupported fields and send uncompressed JSON with the correct content type. |
 | 401 | Check that the bearer token matches the running instance. If you set `BRIDGE_TOKEN` before startup, the file may be absent or out of date. |
