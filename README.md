@@ -1,14 +1,20 @@
 # PromptPort
 
-Use the Codex, Claude Code or Gemini CLI you’ve already signed into as the AI backend for your dev app.
-
-I built PromptPort to try out chatbots with my existing accounts before setting up API billing. My app sends an OpenAI-compatible request, the `model` field picks a CLI, and the answer streams back into the chat window.
+PromptPort provides a local, OpenAI-compatible API for Codex CLI, Claude Code and Gemini CLI. It uses your existing CLI sign-ins.
 
 ![Your local dev app sends a prompt to PromptPort, which runs Codex CLI, Claude Code CLI or Gemini CLI and returns JSON or a stream of text.](docs/request-flow.svg)
 
-## Install from this repo
+## Installation
 
-You’ll need macOS or Linux, Node.js 22.14 or newer, npm and [one signed-in CLI](docs/reference.md#sign-in) on your PATH. Until the npm release, build and install the package from the repo root.
+You’ll need macOS or Linux, Node.js 22.14 or newer, npm and [one signed-in CLI](docs/reference.md#sign-in) on your PATH.
+
+Install a published release from npm.
+
+```sh
+npm install -g promptport
+```
+
+To build from source, run these commands from the repo root.
 
 ```sh
 npm ci --ignore-scripts
@@ -16,7 +22,7 @@ npm pack
 npm install -g ./promptport-1.0.0.tgz
 ```
 
-## My backend runs on this computer
+## Local backends
 
 ```sh
 promptport start
@@ -32,7 +38,7 @@ Keep that terminal open. Set these values in your backend’s OpenAI client.
 
 For background use, run `promptport up` and `promptport stop`. Run `promptport history` to inspect timings and token usage. Recording starts off.
 
-## My backend runs on a hosted server
+## Hosted backends
 
 A hosted backend’s `localhost` points to that server. For a short test, [set up ngrok](https://ngrok.com/docs/start) and run one command.
 
