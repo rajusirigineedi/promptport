@@ -62,7 +62,7 @@ npm ci --ignore-scripts
 npm pack
 ```
 
-Install the tarball using the filename printed by `npm pack`, for example `npm install -g ./promptport-1.0.0.tgz`. This replaces any existing global installation of PromptPort.
+Install the tarball using the filename printed by `npm pack`, for example `npm install -g ./promptport-1.1.0.tgz`. This replaces any existing global installation of PromptPort.
 
 ## Hosted apps
 
