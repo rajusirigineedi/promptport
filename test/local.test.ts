@@ -34,7 +34,7 @@ test("configuration rejects unsafe aliases and invalid resource limits", async (
       assert.throws(() => settings(providers));
     }
     await writeFile(file, JSON.stringify(base));
-    assert.equal(settings(providers).models.size, 3);
+    assert.equal(settings(providers).models.size, providers.size);
   });
 });
 

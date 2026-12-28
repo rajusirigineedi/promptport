@@ -1,8 +1,8 @@
 # PromptPort
 
-PromptPort provides a local, OpenAI-compatible API for Codex CLI, Claude Code and Gemini CLI. It uses your existing CLI sign-ins.
+PromptPort provides a local, OpenAI-compatible API for Codex CLI, Claude Code, Gemini CLI, Cursor Agent and GitHub Copilot CLI. It uses your existing CLI sign-ins.
 
-![Your local dev app sends a prompt to PromptPort, which runs Codex CLI, Claude Code CLI or Gemini CLI and returns JSON or a stream of text.](docs/request-flow.svg)
+![Your local dev app sends a prompt to PromptPort, which runs the selected CLI and returns JSON or a stream of text.](docs/request-flow.svg)
 
 ## Installation
 
@@ -32,7 +32,7 @@ On macOS, use `promptport token | pbcopy` to copy the key without displaying it.
 | --- | --- |
 | Base URL | `http://127.0.0.1:8787/v1` |
 | API key | The value returned by `promptport token` |
-| Model | `codex`, `claude` or `gemini`, matching the CLI you signed into |
+| Model | `codex`, `claude`, `gemini`, `cursor` or `copilot`, matching the CLI you signed into |
 
 Try a [streaming request with curl or Postman](docs/reference.md#curl-and-postman). Keep the key on your backend.
 

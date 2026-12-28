@@ -38,6 +38,13 @@ before(async () => {
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "CODEX_API_KEY",
+    "CURSOR_API_KEY",
+    "COPILOT_GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "COPILOT_PROVIDER_API_KEY",
+    "COPILOT_PROVIDER_BASE_URL",
+    "COPILOT_ALLOW_ALL",
   ])
     process.env[key] = "do-not-leak";
   process.env.BRIDGE_CONFIG = fileURLToPath(new URL("./fixtures/bridge.json", import.meta.url));
@@ -101,7 +108,7 @@ test("models endpoints expose aliases and accept configured pins", async () => {
   const list = await body(await fetch(base + "/v1/models", { headers }));
   assert.deepEqual(
     list.data.map((m: { id: string }) => m.id),
-    ["codex", "claude", "gemini", "pinned"],
+    ["codex", "claude", "gemini", "cursor", "copilot", "pinned"],
   );
   assert.equal((await body(await fetch(base + "/v1/models/codex", { headers }))).owned_by, "codex");
   const result = await body(await post(chat, ask("model", "pinned")));
@@ -166,6 +173,8 @@ for (const [model, answer, tokens] of [
   ["codex", "Works 🐋", 11],
   ["claude", "Good morning", 8],
   ["gemini", "Hello world", 8],
+  ["cursor", "Orange sky", 9],
+  ["copilot", "Blue moon", 13],
 ] as const) {
   test(model + " subprocess round trip, Chat Completions and SSE usage trailer", async () => {
     const normal = await body(await post(chat, ask("hello", model)));
@@ -268,7 +277,7 @@ test("a timed-out CLI is reaped and releases its queue slot", async () => {
   }
 });
 
-for (const model of ["gemini", "codex"])
+for (const model of ["gemini", "codex", "cursor", "copilot"])
   test("disconnect kills " + model + " even when it ignores SIGTERM", async () => {
     const response = await post(chat, { ...ask("disconnect", model), stream: true });
     const reader = response.body!.getReader();
@@ -295,6 +304,8 @@ for (const [model, first, answer] of [
   ["codex", "Works ", "Works 🐋"],
   ["claude", "Good ", "Good morning"],
   ["gemini", "Hello ", "Hello world"],
+  ["cursor", "Orange ", "Orange sky"],
+  ["copilot", "Blue ", "Blue moon"],
 ] as const) {
   for (const path of [chat, responses]) {
     test(model + " delivers real text before generation can finish on " + path, async () => {
@@ -421,3 +432,37 @@ test("local credentials are rejected before the provider sees any prompt", async
     assert.ok(!(await response.text()).includes(localToken));
   }
 });
+
+test("Copilot sign-in failures use the CLI exit diagnostic without exposing it", async () => {
+  const res = await post(chat, { ...ask("login-required", "copilot"), stream: true });
+  assert.equal(res.status, 503);
+  const { error } = await body(res);
+  assert.equal(error.code, "provider_auth_required");
+  assert.doesNotMatch(error.message, /Private/);
+});
+
+for (const model of ["cursor", "copilot"]) {
+  test(model + " validates structured results before sending them", async () => {
+    const rows = await frames(
+      await post(chat, {
+        ...ask("json", model),
+        stream: true,
+        response_format: { type: "json_object" },
+      }),
+    );
+    assert.deepEqual(
+      rows
+        .slice(0, -1)
+        .map((r) => r.choices[0]?.delta?.content)
+        .filter(Boolean),
+      ['{"ok":true}'],
+    );
+    const bad = await post(chat, {
+      ...ask("hello", model),
+      stream: true,
+      response_format: { type: "json_object" },
+    });
+    assert.equal(bad.status, 502);
+    assert.equal((await body(bad)).error.code, "invalid_json_response");
+  });
+}

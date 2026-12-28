@@ -9,6 +9,8 @@
   "models": {
     "codex": { "provider": "codex" },
     "claude": { "provider": "claude" },
-    "gemini": { "provider": "gemini" }
+    "gemini": { "provider": "gemini" },
+    "cursor": { "provider": "cursor" },
+    "copilot": { "provider": "copilot" }
   }
 }

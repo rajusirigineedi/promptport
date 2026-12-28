@@ -24,7 +24,9 @@ export async function doctor(config: Settings) {
             signal: controller.signal,
           });
           version =
-            (await check(["--version"])).match(/\d+\.\d+\.\d+[-.a-zA-Z0-9]*/)?.[0] ?? "unknown";
+            (await check(["--version"]))
+              .match(/\d+\.\d+\.\d+[-.a-zA-Z0-9]*/)?.[0]
+              ?.replace(/\.$/, "") ?? "unknown";
           await provider.check?.(check);
         } finally {
           clearTimeout(timer);

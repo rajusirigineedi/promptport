@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "PromptPort streaming",
-    "description": "Set bridge_token locally using your existing PromptPort token. Each request consumes the selected provider's allowance.",
+    "description": "Set bridge_token locally using your existing PromptPort token. Set model to codex, claude, gemini, cursor, copilot or a configured alias. Each request consumes the selected provider's allowance.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

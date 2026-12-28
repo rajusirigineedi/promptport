@@ -74,7 +74,7 @@ async function run(
   signal.throwIfAborted();
   const child = spawn(file, launch.args, {
     cwd,
-    env: environment(cwd),
+    env: { ...environment(cwd), ...provider.environment?.(cwd) },
     detached: true,
     shell: false,
     stdio: "pipe",

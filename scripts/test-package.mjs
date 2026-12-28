@@ -23,6 +23,8 @@ const env = {
   BRIDGE_CODEX_BIN: fixture,
   BRIDGE_GEMINI_BIN: fixture,
   BRIDGE_CLAUDE_BIN: fixture,
+  BRIDGE_CURSOR_BIN: fixture,
+  BRIDGE_COPILOT_BIN: fixture,
 };
 
 async function freePort() {
@@ -102,26 +104,38 @@ async function smoke() {
     assert.match(apiKey, /^[\w-]{43}$/);
     assert.ok(!output.includes(apiKey));
     const sdk = new OpenAI({ baseURL, apiKey, maxRetries: 0, timeout: 5000 });
-    assert.equal((await sdk.models.list()).data.length, 3);
-    const chunks = await sdk.chat.completions.create({
-      model: "codex",
-      messages,
-      stream: true,
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "echo",
-            parameters: { type: "object", properties: { word: { type: "string" } } },
+    assert.deepEqual(
+      (await sdk.models.list()).data.map((m) => m.id),
+      ["codex", "claude", "gemini", "cursor", "copilot"],
+    );
+    for (const [model, expected] of [
+      ["cursor", "Orange sky"],
+      ["copilot", "Blue moon"],
+    ]) {
+      const response = await sdk.responses.create({ model, input: "hello" });
+      assert.equal(response.output_text, expected);
+    }
+    for (const model of ["codex", "cursor", "copilot"]) {
+      const chunks = await sdk.chat.completions.create({
+        model,
+        messages,
+        stream: true,
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "echo",
+              parameters: { type: "object", properties: { word: { type: "string" } } },
+            },
           },
-        },
-      ],
-      tool_choice: "required",
-    });
-    let proposed;
-    for await (const chunk of chunks) proposed ??= chunk.choices[0]?.delta.tool_calls?.[0];
-    assert.equal(proposed.function.name, "echo");
-    assert.deepEqual(JSON.parse(proposed.function.arguments), { word: "orange" });
+        ],
+        tool_choice: "required",
+      });
+      let proposed;
+      for await (const chunk of chunks) proposed ??= chunk.choices[0]?.delta.tool_calls?.[0];
+      assert.equal(proposed.function.name, "echo");
+      assert.deepEqual(JSON.parse(proposed.function.arguments), { word: "orange" });
+    }
     await mkdir(join(root, ".gemini"));
     await writeFile(
       join(root, ".gemini", "settings.json"),
@@ -197,7 +211,7 @@ async function smoke() {
   }
   assert.deepEqual(await readdir(cwd), ["bridge.json"]);
   console.log(
-    "Installed CLI passed · local, history, SDK tools, Gemini policy, background control and external share",
+    "Installed CLI passed · local, history, SDK tools, Cursor, Copilot, Gemini policy, background control and external share",
   );
 }
 try {

@@ -28,9 +28,10 @@ export function samples(h: History) {
       "The library will close on 24 December and reopen on 27 December.",
     ],
   ] as const;
+  const models = ["claude", "codex", "gemini", "cursor", "copilot"];
   for (let i = 17; i >= 0; i--) {
     const [content, response] = prompts[i % prompts.length]!;
-    const model = i % 3 === 0 ? "claude" : i % 3 === 1 ? "codex" : "gemini";
+    const model = models[i % models.length]!;
     const ok = i !== 4 && i !== 11;
     const ms = 1420 + ((i * 907) % 5580);
     const entry: Saved = {

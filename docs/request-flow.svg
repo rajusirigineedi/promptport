@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="210" viewBox="0 0 840 210" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="300" viewBox="0 0 840 300" role="img" aria-labelledby="title desc">
   <title id="title">How PromptPort routes a request</title>
-  <desc id="desc">Your local dev app sends a prompt to PromptPort on port 8787. The model field chooses one of Codex CLI, Claude Code CLI or Gemini CLI. PromptPort returns a JSON reply or a stream of text.</desc>
+  <desc id="desc">Your local dev app sends a prompt to PromptPort on port 8787. The model field selects Codex CLI, Claude Code CLI, Gemini CLI, Cursor Agent or GitHub Copilot CLI. PromptPort returns a JSON reply or a stream of text.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #192b3e }
     .panel { fill: #f6f8fb; stroke: #cdd7e1; stroke-width: 1.3 }
@@ -24,7 +24,7 @@
     }
   </style>
 
-  <g text-anchor="middle">
+  <g text-anchor="middle" transform="translate(0 45)">
     <rect class="panel" x="5" y="62" width="194" height="86" rx="14"/>
     <text class="label" x="102" y="101">Your local dev app</text>
     <text class="small" x="102" y="124">Python, Node.js, curl</text>
@@ -39,20 +39,24 @@
     <text class="address" x="433" y="127">127.0.0.1:8787</text>
   </g>
 
-  <path class="link" d="M532 105H622M578 105V51Q578 35 594 35H622M578 105V159Q578 175 594 175H622"/>
+  <path class="link" d="M532 150H622M622 34H594Q578 34 578 50V250Q578 266 594 266H622M578 92H622M578 208H622"/>
   <g class="teal">
-    <circle cx="578" cy="105" r="4.5"/>
-    <circle cx="532" cy="105" r="4"/>
+    <circle cx="578" cy="150" r="4.5"/>
+    <circle cx="532" cy="150" r="4"/>
   </g>
   <g class="panel">
-    <rect x="622" y="9" width="213" height="52" rx="11"/>
-    <rect x="622" y="79" width="213" height="52" rx="11"/>
-    <rect x="622" y="149" width="213" height="52" rx="11"/>
+    <rect x="622" y="10" width="213" height="48" rx="11"/>
+    <rect x="622" y="68" width="213" height="48" rx="11"/>
+    <rect x="622" y="126" width="213" height="48" rx="11"/>
+    <rect x="622" y="184" width="213" height="48" rx="11"/>
+    <rect x="622" y="242" width="213" height="48" rx="11"/>
   </g>
-  <path class="link reply" d="M641 29l6 6-6 6m9 0h7M641 99l6 6-6 6m9 0h7M641 169l6 6-6 6m9 0h7"/>
+  <path class="link reply" d="M641 28l6 6-6 6m9 0h7M641 86l6 6-6 6m9 0h7M641 144l6 6-6 6m9 0h7M641 202l6 6-6 6m9 0h7M641 260l6 6-6 6m9 0h7"/>
   <g class="cli">
-    <text x="670" y="41">Codex CLI</text>
-    <text x="670" y="111">Claude Code CLI</text>
-    <text x="670" y="181">Gemini CLI</text>
+    <text x="669" y="40">Codex CLI</text>
+    <text x="669" y="98">Claude Code CLI</text>
+    <text x="669" y="156">Gemini CLI</text>
+    <text x="669" y="214">Cursor Agent</text>
+    <text x="669" y="272">GitHub Copilot CLI</text>
   </g>
 </svg>

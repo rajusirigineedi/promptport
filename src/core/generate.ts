@@ -40,14 +40,15 @@ async function generateText(
   onText: SendText,
 ) {
   const ctx = { provider, cwd, signal, file: executable(provider) };
-  await provider.check?.(probe(ctx));
-  await provider.prepare?.(cwd);
+  const inspect = probe(ctx);
+  await provider.check?.(inspect);
+  await provider.prepare?.(cwd, inspect);
 
   const input = transcript(request);
   const { model } = request.target;
   const streamText = request.stream && !request.json;
   const session = streamText ? provider.streamSession?.(input, model) : undefined;
-  const decoder = session ?? provider.decoder();
+  const decoder = session ?? provider.decoder(cwd);
   const launch = session ?? provider.launch(input, model);
   let text = "";
   await runProvider(ctx, launch, outputLimit, async (event) => {

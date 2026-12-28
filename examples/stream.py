@@ -1,4 +1,4 @@
-"""Live Responses API demo. Run with python3 examples/stream.py [codex|claude|gemini]."""
+"""Live Responses API demo. Run with python3 examples/stream.py [codex|claude|gemini|cursor|copilot]."""
 import sys
 from time import monotonic
 

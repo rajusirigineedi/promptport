@@ -74,10 +74,13 @@ export interface Provider {
   // Defaults to JSON Lines. Other formats are buffered until a clean exit.
   wire?: "jsonl" | "json" | "text";
   check?(probe: Probe): Promise<void>;
-  prepare?(cwd: string): Promise<void>;
+  // Only adapter-defined settings, never values supplied in a request.
+  environment?(cwd: string): Record<string, string>;
+  prepare?(cwd: string, probe: Probe): Promise<void>;
   launch(prompt: string, model?: string): Launch;
   streamSession?(prompt: string, model?: string): StreamSession;
-  decoder(): Decoder;
+  // The optional directory holds per-request artifacts, e.g. a CLI usage report.
+  decoder(cwd?: string): Decoder;
 }
 
 export type HistoryMode = "off" | "metrics" | "full";
