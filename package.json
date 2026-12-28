@@ -1,6 +1,6 @@
 {
   "name": "promptport",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "type": "module",
   "description": "Run an OpenAI-compatible chat API with your signed-in AI CLIs.",
