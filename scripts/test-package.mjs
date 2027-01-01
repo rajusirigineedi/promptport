@@ -88,6 +88,22 @@ async function smoke() {
     "--ignore-scripts",
     join(root, pkg.filename),
   ]);
+  // Exercise the consumer install, independently of the checkout's devDependencies.
+  const { stdout: tree } = await exec("npm", [
+    "ls",
+    "--global",
+    "--prefix",
+    prefix,
+    "--offline",
+    "--all",
+    "--json",
+  ]);
+  const installed = JSON.parse(tree).dependencies[pkg.name];
+  assert.deepEqual(
+    Object.keys(installed.dependencies ?? {}),
+    [],
+    "Unexpected runtime dependencies",
+  );
   await mkdir(cwd);
   await writeFile(join(cwd, "bridge.json"), "invalid config from unrelated project");
   env.BRIDGE_PORT = String(await freePort());

@@ -246,9 +246,16 @@ Keep the other top-level settings in the file. Use `model: "draft"` in your SDK 
 | Cursor Agent | Checks `cursor-agent status` and uses sandboxed Ask mode with project permission rules. PromptPort streams partial text and checks the final answer for consistency. Some versions omit token counts. |
 | GitHub Copilot CLI | Uses [programmatic mode](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically) with streaming JSON events and automatic model selection unless pinned. Token counts come from the CLI’s per-request usage report when available. |
 
-The installed package uses Node’s built-in modules. Install the provider CLI separately. In the source tree, `npm ci --ignore-scripts` installs development tools, the Node SDK example dependency and Gemini CLI. If your chosen CLI is already on `PATH`, the server and offline tests can run without installing packages.
-
 For a new provider, see the [adapter guide](extending.md) and [example implementation](../examples/new-provider.ts).
+
+### Why does package.json list Gemini CLI?
+
+`npm install -g promptport` installs only PromptPort. It uses Node’s built-in modules and runs the provider CLI you choose. Install and sign in to the CLIs you plan to use.
+
+In a source checkout, `npm ci --ignore-scripts` also installs development tools. Two of them help contributors check compatibility.
+
+- `@google/gemini-cli` gives contributors the same version for checking Gemini flags, tool restrictions and streaming events. Run `npm exec --offline -- gemini --version` to see the pinned version. The build and offline tests work without the Gemini executable.
+- `openai` is the OpenAI JavaScript SDK. The [streaming example](../examples/stream.mjs) and the package installation test use it to make requests to PromptPort.
 
 ## Settings
 

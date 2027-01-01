@@ -65,4 +65,12 @@ Run `npm ci --ignore-scripts` and `npm run check` before opening a pull request.
 
 `npm test` uses a local fixture executable and ephemeral HTTP listeners. The suite exercises the real subprocess runner, request translator, streaming encoders, queue and cancellation. It requires no CLI logins. Add fixture events for your provider's normal, empty, malformed, tool, quota, cancellation and unsuccessful-exit cases. Test with a non-ASCII string that spans two output chunks.
 
-Live checks on macOS with Node 22.14.0 covered Codex 0.179.0 and Claude Code 2.1.352. Streamed Chat Completions from Codex and streamed Responses from Claude were also verified with history enabled in a disposable directory. Gemini CLI 0.74.1 was checked for command-line behavior and missing authentication. Its successful response path used local fixtures. Cursor Agent 2026.01.23-916f423 streamed both endpoints and handled a function proposal and follow-up. Copilot CLI 1.0.129 streamed against a local test provider. GitHub-backed checks covered sign-in errors and quota handling.
+Provider checks on macOS with Node 22.14.0 covered the following cases.
+
+| CLI | What was verified |
+| --- | --- |
+| Codex 0.179.0 | Live Chat Completions streaming with history enabled in a temporary directory. |
+| Claude Code 2.1.352 | Live Responses streaming with history enabled in a temporary directory. |
+| Gemini CLI 0.74.1 | CLI flags and missing authentication. Successful responses used local fixtures. |
+| Cursor Agent 2026.01.23-916f423 | Live streaming on both endpoints, a function proposal and a follow-up using the result. |
+| GitHub Copilot CLI 1.0.129 | Live streaming on both endpoints, a function proposal and a follow-up using the result. The published PromptPort 1.2.0 package also returned valid JSON and recorded matching token counts in metrics mode. Separate checks covered sign-in and quota errors. |
